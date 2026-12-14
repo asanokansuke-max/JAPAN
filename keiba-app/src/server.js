@@ -168,7 +168,8 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
   const marks = {};
   const used = new Set();
   const valid = new Set((race.entries || []).map(entryKey));
-  for (const [umaban, m] of Object.entries(req.body.marks || {})) {
+  // 画面を開いたあとに馬IDが分かった・枠順が決まったときのために、送られた鍵を今の出馬表の鍵に直してから確かめる
+  for (const [umaban, m] of Object.entries(migrateMarks(req.body.marks || {}, race.entries || []))) {
     if (!MARKS.includes(m)) continue;
     if (valid.size && !valid.has(String(umaban))) continue;
     if (UNIQUE_MARKS.includes(m)) {

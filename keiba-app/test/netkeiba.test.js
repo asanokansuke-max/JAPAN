@@ -105,3 +105,13 @@ test('lookaheadIds: 同じ回の先の日の11Rを、3週間先まで並べる',
     { id: '202606051011', date: '2027-01-03' },
   ]);
 });
+
+test('parsePast: 馬番が空（枠順確定前）でも馬ID・馬名で拾う', async () => {
+  const { parsePast, pastFor } = await import('../src/sources/netkeiba.js');
+  const html = fs.readFileSync(new URL('./fixtures/shutuba_past.html', import.meta.url), 'utf8')
+    .replace(/<td class="Waku\d">\d+<\/td><td class="Waku Txt_C">\d+<\/td>/g, '<td class="Waku"></td><td class="Waku Txt_C"></td>');
+  const data = parsePast(html);
+  assert.ok(data['h:2024100001']);
+  assert.equal(pastFor(data, { umaban: null, horseId: '2024100001', name: 'サンプルアロー' }).past[0].race, 'デイリー杯2歳S');
+  assert.ok(pastFor(data, { umaban: null, name: 'テストブレイブ' }));
+});

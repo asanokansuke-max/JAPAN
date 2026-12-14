@@ -154,7 +154,8 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   const marks = {};
   const used = new Set();
   const valid = new Set((race.entries || []).map(entryKey));
-  for (const [umaban, m] of Object.entries(body.marks || {})) {
+  // 画面を開いたあとに馬IDが分かった・枠順が決まったときのために、送られた鍵を今の出馬表の鍵に直してから確かめる
+  for (const [umaban, m] of Object.entries(migrateMarks(body.marks || {}, race.entries || []))) {
     if (!MARKS.includes(m)) continue;
     if (valid.size && !valid.has(String(umaban))) continue;
     if (UNIQUE_MARKS.includes(m)) {

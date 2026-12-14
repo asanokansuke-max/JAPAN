@@ -8,7 +8,7 @@
 import { config } from './config.js';
 import { getDb, upsertRace, addFetchLog, save } from './store.js';
 import { todayJst, addDays, jstParts } from './time.js';
-import { source as netkeiba } from './sources/netkeiba.js';
+import { source as netkeiba, pastFor } from './sources/netkeiba.js';
 import { isDrawFixed, migrateMarks } from './bets.js';
 
 const MIN = 60 * 1000;
@@ -71,8 +71,7 @@ export async function fetchPast(id) {
   if (!race?.entries || !data) return 0;
   let n = 0;
   for (const e of race.entries) {
-    const x = data[e.umaban] && (!data[e.umaban].name || data[e.umaban].name === e.name)
-      ? data[e.umaban] : Object.values(data).find((v) => v.name === e.name);
+    const x = pastFor(data, e);
     if (x) { e.past = x.past; if (x.horseId) e.horseId = x.horseId; n++; }
   }
   race.pastUpdatedAt = new Date().toISOString();

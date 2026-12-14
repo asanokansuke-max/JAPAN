@@ -32,7 +32,10 @@ export function fakeGoogle() {
   const bytes = (s) => Buffer.byteLength(s, 'utf8');
   const page = (url) => {
     if (url.includes('race_list_sub')) return url.includes('20261220') ? fx('race_list.html') : '<html><body></body></html>';
-    if (url.includes('shutuba_past')) return fx('shutuba_past.html');
+    if (url.includes('shutuba_past')) {
+      const html = fx('shutuba_past.html');
+      return opts.predraw ? html.replace(/<td class="Waku\d">\d+<\/td><td class="Waku Txt_C">\d+<\/td>/g, '<td class="Waku"></td><td class="Waku Txt_C"></td>') : html;
+    }
     if (url.includes('shutuba.html')) {
       // 枠順確定前の出馬表（枠・馬番が空）
       if (opts.predraw) return fx('shutuba.html').replace(/20261220/g, opts.predrawDate || '20261220').replace(/<td class="Waku\d[^"]*"><span>\d+<\/span><\/td>/g, '<td class="Waku Txt_C"><span></span></td>').replace(/<td class="Umaban\d[^"]*">\d+<\/td>/g, '<td class="Umaban Txt_C"></td>');
@@ -231,6 +234,10 @@ test('GAS 版: 枠順確定前に付けた印が、枠順確定後に馬番へ�
   assert.equal(call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token).status, 200);
   let d = call('GET', `/api/races/${id}`, null, token).data;
   assert.ok(d.race.entries.every((e) => e.umaban == null), '馬番は未定');
+  // 枠順確定前でも近5走が付く（馬番ではなく馬ID・馬名で合わせる）
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'past', id }, token).status, 200);
+  d = call('GET', `/api/races/${id}`, null, token).data;
+  assert.ok(d.race.entries.filter((e) => e.past?.length).length >= 2, '確定前の馬にも近走');
   assert.ok(d.sameDay.some((r) => r.id === id), '同じ日のレースも一緒に返す');
   const home = call('GET', '/api/home', null, token).data;
   assert.equal(home.races.find((r) => r.id === id).hasEntries, true);
@@ -239,7 +246,8 @@ test('GAS 版: 枠順確定前に付けた印が、枠順確定後に馬番へ�
   assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks, tickets: [{ type: 'tansho', mode: 'form', cols: [[1]], amount: 100 }] }, token).status, 400);
   assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks }, token).status, 200);
   d = call('GET', `/api/races/${id}`, null, token).data;
-  assert.deepEqual(d.predictions[0].marks, marks);
+  // 近5走の取得で馬IDが分かった馬は、馬名の鍵から馬IDの鍵に移る（印は消えない）
+  assert.deepEqual(d.predictions[0].marks, { 'h:2024100001': '◎', 'h:2024100002': '○' });
   // 枠順が決まった出馬表を取ると、印が馬番に付け替わる
   env.opts.predraw = false;
   assert.equal(call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token).status, 200);

@@ -304,10 +304,13 @@ export function parsePastCell($, td) {
   };
 }
 
+// 返す形: { 馬番 または h:馬ID または n:馬名 → { name, horseId, past } }（枠順確定前は馬番が無い）
 export function parsePast(html) {
   const $ = cheerio.load(html);
   const out = {};
-  $('tr.HorseList').each((_, tr) => {
+  let rows = $('tr.HorseList');
+  if (!rows.length) rows = $('tr').filter((_, tr) => $(tr).find('a[href*="/horse/"]').length > 0 && $(tr).find('td[class*="Past"], td.Rest').length > 0);
+  rows.each((_, tr) => {
     const $tr = $(tr);
     const tds = $tr.find('td');
     const umabanTd = tds.filter((_, td) => /Umaban/.test($(td).attr('class') || '')).first();
@@ -317,11 +320,12 @@ export function parsePast(html) {
       const nums = tds.slice(0, 3).map((_, td) => clean($(td).text())).get().filter((t) => /^\d{1,2}$/.test(t));
       umaban = toNum(nums[1] ?? nums[0]);
     }
-    if (!umaban) return;
     const name = clean($tr.find('.Horse02 a, .Horse02, a[href*="/horse/"]').first().text());
     const horseId = (/\/horse\/(\w+)/.exec($tr.find('a[href*="/horse/"]').first().attr('href') || '') || [])[1];
+    const key = umaban || (horseId ? `h:${horseId}` : name ? `n:${name}` : null);
+    if (!key) return;
     const runs = $tr.find('td.Past, td.Rest, td[class*="Past"]').map((_, td) => parsePastCell($, td)).get().filter(Boolean).slice(0, 5);
-    out[umaban] = { name, horseId, past: runs };
+    out[key] = { name, horseId, past: runs };
   });
   return out;
 }
@@ -435,4 +439,12 @@ export function lookaheadIds(races, today, { span = 6, raceNo = 11, recentDays =
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// parsePast の結果から、出馬表の1頭ぶんを探す（馬番 → 馬ID → 馬名の順。馬番は馬名も合うときだけ）
+export function pastFor(data, e) {
+  const byNum = e.umaban != null ? data[e.umaban] : null;
+  if (byNum && (!byNum.name || byNum.name === e.name)) return byNum;
+  const list = Object.values(data);
+  return (e.horseId && list.find((v) => v.horseId === e.horseId)) || list.find((v) => v.name === e.name) || null;
 }

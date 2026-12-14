@@ -12,7 +12,7 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
-import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds } from '../../src/sources/netkeiba.js';
+import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor } from '../../src/sources/netkeiba.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -141,11 +141,11 @@ export function fetchPast(id) {
     if (!file?.entries || !data) return 0;
     let n = 0;
     for (const e of file.entries) {
-      const x = data[e.umaban] && (!data[e.umaban].name || data[e.umaban].name === e.name)
-        ? data[e.umaban] : Object.values(data).find((v) => v.name === e.name);
+      const x = pastFor(data, e);
       if (x) { e.past = x.past; if (x.horseId) e.horseId = x.horseId; n++; }
     }
     writeRaceFile(core, id, file);
+    if (lite) lite.pastCount = n;
     return n;
   });
 }
@@ -189,7 +189,7 @@ export function planJobs(core, now = Date.now()) {
       const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       if (!r.hasEntries || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
     }
-    if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {
+    if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > (r.pastCount ? 20 : 3) * HOUR) {
       jobs.push({ kind: 'past', id: r.id });
     }
     const post = r.postAt ? new Date(r.postAt).getTime() : null;
@@ -325,6 +325,18 @@ export function probeReport(date) {
     if (page.code === 200) {
       const r = parseShutuba(page.text, id);
       out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'}`);
+    }
+  }
+  // 枠順確定前のレースの近5走ページ
+  const pre = Object.values(core.races).filter((r) => r.hasEntries && r.drawFixed === false && r.date >= todayJst()).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (pre) {
+    const url = urls.past(pre.id);
+    const page = rawFetch(url);
+    out.push('', ...describePage(`近5走 ${pre.id} ${pre.name || ''}`, url, page));
+    if (page.code === 200) {
+      const data = parsePast(page.text);
+      const vals = Object.values(data);
+      out.push(`→ 読み取れた馬 ${vals.length}頭（近走あり ${vals.filter((v) => v.past.length).length}頭）/ アプリで近走が付いた馬 ${pre.pastCount ?? '未取得'}`);
     }
   }
   const ahead = lookaheadIds(Object.values(core.races), todayJst());
