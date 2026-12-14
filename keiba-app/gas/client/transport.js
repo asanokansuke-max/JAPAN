@@ -6,14 +6,20 @@ const store = {
   del() { try { localStorage.removeItem(KEY); } catch (e) { /* 同上 */ } },
 };
 
+const diag = (window.__kb ||= {});
+
 window.KB_API = (method, path, body) => new Promise((resolve) => {
+  diag.sent = (diag.sent || 0) + 1;
+  diag.last = `${method} ${path}`;
   google.script.run
     .withSuccessHandler((text) => {
-      const res = typeof text === 'string' ? JSON.parse(text) : text;
+      diag.got = (diag.got || 0) + 1;
+      let res;
+      try { res = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { res = { status: 500, data: { error: `サーバーの返事が読めません: ${String(text).slice(0, 200)}` } }; }
       if (res?.data?.token) store.set(res.data.token);
       if (path === '/api/logout' || (res?.status === 401 && path !== '/api/login')) store.del();
       resolve(res);
     })
-    .withFailureHandler((e) => resolve({ status: 500, data: { error: (e && e.message) || '通信に失敗しました。電波の良いところでもう一度お試しください' } }))
+    .withFailureHandler((e) => { diag.failed = String((e && e.message) || e); resolve({ status: 500, data: { error: (e && e.message) || '通信に失敗しました。電波の良いところでもう一度お試しください' } }); })
     .api(JSON.stringify({ method, path, body: body || null, token: store.get() }));
 });

@@ -54,7 +54,8 @@ export async function build({ quiet = false } = {}) {
   html = html.replace('<p class="drawer-foot" id="drawer-foot">競馬予想ボード</p>', '<p class="drawer-foot" id="drawer-foot">競馬予想ボード（GAS 版）</p>');
   // HtmlService はスクリプト中の "</script" を嫌うので逃がす
   const js = client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-  html = html.replace(/<script type="module" src="\/app\.js"><\/script>/, () => `<script>\n${js}\n</script>`);
+  const boot = fs.readFileSync(path.join(here, 'client', 'boot.js'), 'utf8');
+  html = html.replace(/<script type="module" src="\/app\.js"><\/script>/, () => `<script>\n${boot}\n</script>\n<script>\n${js}\n</script>`);
   if (!html.includes('KB_API')) throw new Error('index.html への埋め込みに失敗しました');
   fs.writeFileSync(path.join(dist, 'index.html'), html);
 

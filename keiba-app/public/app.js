@@ -134,9 +134,8 @@ const nav = (() => {
       show();
     },
     start() {
-      if (gh && window.google.script.url) {
-        window.google.script.url.getLocation((loc) => { cur = loc?.hash ? `#${loc.hash}` : ''; route(); });
-      } else route();
+      if (window.__kb) window.__kb.started = true;
+      route();
     },
   };
 })();
