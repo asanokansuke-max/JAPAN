@@ -12,7 +12,7 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
-import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult } from '../../src/sources/netkeiba.js';
+import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds } from '../../src/sources/netkeiba.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -45,18 +45,47 @@ export function fetchRaceList(date) {
     for (const r of list) upsertLite(core, r);
     core.meta.listFetchedAt[date] = nowIso();
     if (list.length) addFetchLog(core, 'info', `${date} のレース一覧 ${list.length}件`);
+    // 枠順確定前は一覧に載らないことがあるので、前の開催から race_id を推測して11Rから確かめる
+    const hasDay = list.length || Object.values(core.races).some((r) => r.date === date);
+    if (!hasDay && date > todayJst()) {
+      const ids = guessRaceIds(Object.values(core.races), date, { raceNos: [11] }).filter((id) => !core.races[id]);
+      for (const id of ids) core.meta.probe[id] = date;
+      if (ids.length) addFetchLog(core, 'info', `${date} はレース一覧に未掲載。出走予定馬を ${ids.length}場分さがします`);
+    }
   });
   return list.length;
 }
 
-export function fetchShutuba(id) {
+// 推測した race_id の出馬表を見て、出走予定馬が載っていればレースとして登録する
+export function fetchProbe(id, date) {
   const r = parseShutuba(fetchText(urls.shutuba(id)), id);
+  const found = !!r.entries?.length;
+  if (found) applyShutuba(id, { ...r, date: r.date || date });
+  withLock((core) => {
+    delete core.meta.probe[id];
+    if (found && id.endsWith('11')) {
+      // 11Rが当たったら、同じ開催の他のレースも確かめる
+      for (let no = 1; no <= 12; no++) {
+        const other = id.slice(0, 10) + String(no).padStart(2, '0');
+        if (!core.races[other] && other !== id) core.meta.probe[other] = date;
+      }
+      addFetchLog(core, 'info', `${date} ${r.venue || ''} の出走予定馬が見つかりました（${r.name || id}）`);
+    }
+  });
+  return found;
+}
+
+export function fetchShutuba(id) {
+  return applyShutuba(id, parseShutuba(fetchText(urls.shutuba(id)), id));
+}
+
+function applyShutuba(id, r) {
   withLock((core) => {
     const file = readRaceFile(core, id) || { id };
     if (r.entries?.length) {
       // 出馬表ページのオッズは空のことが多いので、取得済みのオッズ・近5走を消さない
       for (const e of r.entries) {
-        const old = file.entries?.find((x) => x.umaban === e.umaban);
+        const old = file.entries?.find((x) => (e.horseId && x.horseId === e.horseId) || (e.umaban != null && x.umaban === e.umaban && x.name === e.name) || x.name === e.name);
         if (old && e.odds == null) { e.odds = old.odds; e.ninki = old.ninki; }
         if (old?.past && old.name === e.name) e.past = old.past;
         if (old?.horseId && !e.horseId) e.horseId = old.horseId;
@@ -136,6 +165,9 @@ export function planJobs(core, now = Date.now()) {
     const d = addDays(today, i);
     if (age(core.meta.listFetchedAt?.[d]) > 6 * HOUR) jobs.push({ kind: 'list', date: d });
   }
+  for (const [id, date] of Object.entries(core.meta.probe || {})) {
+    if (date >= today) jobs.push({ kind: 'probe', id, date });
+  }
   const nowJstTime = jstParts(new Date(now)).time;
   for (const r of Object.values(core.races)) {
     if (r.date && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed) {
@@ -155,7 +187,7 @@ export function planJobs(core, now = Date.now()) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
     }
   }
-  const prio = { result: 0, odds: 1, shutuba: 2, past: 3, list: 4 };
+  const prio = { result: 0, odds: 1, shutuba: 2, probe: 3, past: 4, list: 5 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -163,6 +195,7 @@ export function planJobs(core, now = Date.now()) {
 export function runJob(job) {
   if (job.kind === 'list') return fetchRaceList(job.date);
   if (job.kind === 'shutuba') return fetchShutuba(job.id);
+  if (job.kind === 'probe') return fetchProbe(job.id, job.date);
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
   if (job.kind === 'result') return fetchResult(job.id);
@@ -173,6 +206,7 @@ export function runJob(job) {
 function markFailed(job, message) {
   withLock((core) => {
     addFetchLog(core, 'error', `${job.kind} ${job.id || job.date}: ${message}`);
+    if (job.kind === 'probe') delete core.meta.probe[job.id];
     const r = core.races[job.id];
     if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
     if (!r) return;
@@ -199,6 +233,8 @@ export function prune(core) {
     }
   }
   for (const d of Object.keys(core.meta.listFetchedAt)) if (d < limit) delete core.meta.listFetchedAt[d];
+  const today = todayJst();
+  for (const [id, d] of Object.entries(core.meta.probe)) if (d < today) delete core.meta.probe[id];
   core.meta.prunedAt = nowIso();
   return n;
 }
@@ -221,4 +257,61 @@ export function tick() {
     Utilities.sleep(config.fetchDelayMs);
   }
   return { planned: jobs.length, done };
+}
+
+// ---------- 管理画面の「取得の確認」: netkeiba から何が返ってきているかを文章で返す（保存はしない） ----------
+function rawFetch(url) {
+  try {
+    const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'Accept-Language': 'ja' } });
+    const code = res.getResponseCode();
+    let text = '';
+    try { text = code === 200 ? fetchText(url) : res.getContentText(); } catch (e) { text = res.getContentText(); }
+    return { code, text };
+  } catch (e) {
+    return { code: 0, text: '', error: e.message || String(e) };
+  }
+}
+
+const strip = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const titleOf = (html) => strip((/<title>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || '');
+
+function describePage(label, url, page) {
+  const lines = [`■ ${label}`, url, `HTTP ${page.code}${page.error ? ` (${page.error})` : ''} / ${page.text.length}文字 / タイトル: ${titleOf(page.text) || 'なし'}`];
+  const count = (re) => (page.text.match(re) || []).length;
+  lines.push(`race_id のリンク ${count(/race_id=\d{12}/g)} / 馬へのリンク ${count(/\/horse\/\w+/g)} / HorseList ${count(/HorseList/g)} / Umaban ${count(/Umaban/g)}`);
+  const body = strip(page.text);
+  const at = Math.max(0, ['出走予定', '登録馬', '馬名', '枠'].map((w) => body.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0);
+  lines.push(`本文: ${body.slice(at, at + 300)}`);
+  return lines;
+}
+
+export function probeReport(date) {
+  const core = loadCore();
+  const nowJ = jstParts(new Date());
+  const out = [`${date} の確認（${nowJ.date} ${nowJ.time} 調べ）`];
+  const listUrl = urls.raceList(date.replace(/-/g, ''));
+  const listPage = rawFetch(listUrl);
+  out.push(...describePage('レース一覧', listUrl, listPage));
+  let ids = [];
+  if (listPage.code === 200) {
+    const list = parseRaceList(listPage.text, date);
+    out.push(`→ 読み取れたレース ${list.length}件 ${list.slice(0, 3).map((r) => `${r.id} ${r.name}`).join(' / ')}`);
+    ids = list.filter((r) => r.raceNo === 11).map((r) => r.id);
+  }
+  if (!ids.length) {
+    ids = guessRaceIds(Object.values(core.races), date, { raceNos: [11] });
+    out.push(`→ 前の開催から推測した11R: ${ids.join(', ') || 'なし（直近の開催がアプリに入っていません）'}`);
+  }
+  for (const id of ids.slice(0, 2)) {
+    const url = urls.shutuba(id);
+    const page = rawFetch(url);
+    out.push('', ...describePage(`出馬表 ${id}`, url, page));
+    if (page.code === 200) {
+      const r = parseShutuba(page.text, id);
+      out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'}`);
+    }
+  }
+  const races = Object.values(core.races).filter((r) => r.date === date);
+  out.push('', `アプリに入っているこの日のレース ${races.length}件（出走予定馬あり ${races.filter((r) => r.hasEntries).length}）/ 確認待ち ${Object.values(core.meta.probe || {}).filter((d) => d === date).length}件`);
+  return out.join('\n');
 }

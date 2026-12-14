@@ -8,7 +8,7 @@ const CHUNK = 30000; // CacheService は1件100KBまで（日本語は1文字3�
 const TTL = 6 * 60 * 60;
 
 export function emptyCore() {
-  return { users: {}, predictions: {}, comments: [], races: {}, files: {}, meta: { fetchLog: [], listFetchedAt: {} } };
+  return { users: {}, predictions: {}, comments: [], races: {}, files: {}, meta: { fetchLog: [], listFetchedAt: {}, probe: {} } };
 }
 
 // ---------- キャッシュ（大きい文字列を分割して入れる） ----------
@@ -63,7 +63,7 @@ export function ensureStorage() {
 
 function normalize(core) {
   const c = { ...emptyCore(), ...core };
-  c.meta = { fetchLog: [], listFetchedAt: {}, ...c.meta };
+  c.meta = { fetchLog: [], listFetchedAt: {}, probe: {}, ...c.meta };
   return c;
 }
 

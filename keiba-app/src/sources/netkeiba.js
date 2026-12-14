@@ -130,6 +130,28 @@ export function parseShutuba(html, id) {
     });
   });
 
+  // 枠順確定前の「登録馬」表などで HorseList の行が無いとき：馬へのリンクがある行を拾う
+  if (!entries.length) {
+    const seen = new Set();
+    $('tr').each((_, tr) => {
+      const $tr = $(tr);
+      const a = $tr.find('a[href*="/horse/"]').first();
+      const name = clean(a.text());
+      const horseId = (/\/horse\/(\w+)/.exec(a.attr('href') || '') || [])[1];
+      if (!name || seen.has(horseId || name)) return;
+      seen.add(horseId || name);
+      const text = clean($tr.text());
+      entries.push({
+        waku: null, umaban: null, name, horseId,
+        sexAge: (/([牡牝セ騸])\s*(\d{1,2})/.exec(text) || []).slice(1).join('') || '',
+        weight: null,
+        jockey: clean($tr.find('a[href*="/jockey/"]').first().text()),
+        trainer: clean($tr.find('a[href*="/trainer/"]').first().text()),
+        bodyWeight: '', odds: null, ninki: null, scratched: /取消|除外|回避/.test(text),
+      });
+    });
+  }
+
   return {
     ...info,
     date,
@@ -345,3 +367,39 @@ export const source = {
     return parseResult(await fetchText(urls.result(id)));
   },
 };
+
+// ---------- 一覧に出ていない先の開催の race_id を推測する ----------
+// 枠順確定前は netkeiba のレース一覧にまだ載らないことがあるので、
+// 直近の開催（場・回・日目）から「次の開催日」の race_id を作る。
+// 土日だけを数えるので、祝日開催や回の切り替わりでは外れることがある（外れた id は出馬表が空なので捨てる）。
+const isWeekend = (date) => { const w = new Date(`${date}T12:00:00+09:00`).getUTCDay(); return w === 0 || w === 6; };
+
+export function guessRaceIds(races, targetDate, { maxGapDays = 9, raceNos = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] } = {}) {
+  if (!isWeekend(targetDate)) return [];
+  // 場ごとに、target より前で一番新しい開催日
+  const last = new Map();
+  for (const r of races) {
+    const info = parseRaceId(r.id);
+    if (!info || !r.date || r.date >= targetDate) continue;
+    const cur = last.get(info.venueCode);
+    if (!cur || r.date > cur.date || (r.date === cur.date && info.day > cur.day)) last.set(info.venueCode, { date: r.date, year: info.year, kai: info.kai, day: info.day });
+  }
+  const ids = [];
+  for (const [venue, l] of last) {
+    const gap = (new Date(`${targetDate}T12:00:00+09:00`) - new Date(`${l.date}T12:00:00+09:00`)) / 86400000;
+    if (gap < 1 || gap > maxGapDays) continue;
+    let n = 0;
+    for (let i = 1; i <= gap; i++) {
+      const d = new Date(`${l.date}T12:00:00+09:00`);
+      d.setUTCDate(d.getUTCDate() + i);
+      const ds = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      if (isWeekend(ds)) n++;
+    }
+    const day = l.day + n;
+    if (day > 12) continue;
+    const year = targetDate.slice(0, 4) === l.year ? l.year : null;
+    if (!year) continue;
+    for (const no of raceNos) ids.push(`${year}${venue}${String(l.kai).padStart(2, '0')}${String(day).padStart(2, '0')}${String(no).padStart(2, '0')}`);
+  }
+  return ids.sort();
+}

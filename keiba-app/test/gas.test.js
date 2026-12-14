@@ -14,7 +14,7 @@ export function fakeGoogle() {
   const cache = new Map();
   const files = new Map();
   const fetched = [];
-  const opts = { predraw: false };
+  const opts = { predraw: false, predrawDate: null };
   let seq = 0;
   const makeFile = (name, content) => {
     const id = `f${++seq}`;
@@ -35,7 +35,7 @@ export function fakeGoogle() {
     if (url.includes('shutuba_past')) return fx('shutuba_past.html');
     if (url.includes('shutuba.html')) {
       // 枠順確定前の出馬表（枠・馬番が空）
-      if (opts.predraw) return fx('shutuba.html').replace(/<td class="Waku\d[^"]*"><span>\d+<\/span><\/td>/g, '<td class="Waku Txt_C"><span></span></td>').replace(/<td class="Umaban\d[^"]*">\d+<\/td>/g, '<td class="Umaban Txt_C"></td>');
+      if (opts.predraw) return fx('shutuba.html').replace(/20261220/g, opts.predrawDate || '20261220').replace(/<td class="Waku\d[^"]*"><span>\d+<\/span><\/td>/g, '<td class="Waku Txt_C"><span></span></td>').replace(/<td class="Umaban\d[^"]*">\d+<\/td>/g, '<td class="Umaban Txt_C"></td>');
       return fx('shutuba.html');
     }
     if (url.includes('api_get_jra_odds')) return fx('odds.json');
@@ -248,4 +248,39 @@ test('GAS 版: 枠順確定前に付けた印が、枠順確定後に馬番へ�
   const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
   assert.deepEqual(core.predictions[`${id}:${d.predictions[0].user.id}`].marks, { 1: '◎', 2: '○' }, '保存されている印も付け替わる');
   assert.equal(core.races[id].drawFixed, true);
+});
+
+test('GAS 版: レース一覧に未掲載の先の開催は、前の開催から race_id を推測して出走予定馬を拾う', async (t) => {
+  const target = '2026-12-26';
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  if (today >= target) return t.skip('テスト用の日付が過ぎています');
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const token = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  // 前の開催（12/20 中山5回4日・阪神5回4日）を入れておく
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, token);
+  env.opts.predraw = true;
+  env.opts.predrawDate = '20261226';
+  assert.match(call('POST', '/api/admin/fetch', { kind: 'list', date: target }, token).data.message, /0 件/);
+  let core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  assert.deepEqual(Object.keys(core.meta.probe).sort(), ['202606050511', '202609050511'], '次の土曜は5日目の11Rから確かめる');
+  // 確認用レポート
+  const rep = call('POST', '/api/admin/probe', { date: target }, token);
+  assert.equal(rep.status, 200);
+  assert.match(rep.data.report, /読み取れた馬 \d+頭/);
+  ctx.tick(); // 11R が見つかる → 同じ開催の他のレースも確認待ちに
+  ctx.tick();
+  ctx.tick();
+  const home = call('GET', `/api/home?date=${target}`, null, token).data;
+  assert.ok(home.dates.some((d) => d.date === target), '日付バーに出る');
+  // （偽ページは前の開催の出馬表も 12/26 と名乗るので、推測した5日目のレースだけを数える）
+  const guessed = home.races.filter((r) => r.id.slice(8, 10) === '05');
+  assert.equal(guessed.length, 24, '2場×12R');
+  assert.ok(guessed.every((r) => r.date === target && r.hasEntries && !r.drawFixed));
+  core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  assert.deepEqual(core.meta.probe, {});
 });

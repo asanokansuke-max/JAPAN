@@ -84,3 +84,12 @@ test('近5走（馬柱）', async () => {
   assert.equal(r[2].past[1].course, 'ダ1400');
   assert.equal(r[2].past[1].baba, '不良');
 });
+
+test('guessRaceIds: 前の開催から次の土日の race_id を推測する', async () => {
+  const { guessRaceIds } = await import('../src/sources/netkeiba.js');
+  const races = [{ id: '202606050301', date: '2026-12-12' }, { id: '202606050401', date: '2026-12-13' }, { id: '202609050401', date: '2026-12-13' }];
+  assert.deepEqual(guessRaceIds(races, '2026-12-19', { raceNos: [11] }), ['202606050511', '202609050511']);
+  assert.deepEqual(guessRaceIds(races, '2026-12-20', { raceNos: [11] }), ['202606050611', '202609050611']);
+  assert.deepEqual(guessRaceIds(races, '2026-12-16'), [], '平日は推測しない');
+  assert.equal(guessRaceIds(races, '2026-12-19').length, 24);
+});

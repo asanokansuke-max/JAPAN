@@ -1213,6 +1213,13 @@ async function renderRanking(period = 'all') {
 }
 
 // ---------- 管理 ----------
+function nextSaturday(today) {
+  const d = new Date(`${today}T12:00:00+09:00`);
+  const add = ((6 - d.getUTCDay() + 7) % 7) || 7;
+  d.setUTCDate(d.getUTCDate() + add);
+  return d.toISOString().slice(0, 10);
+}
+
 async function renderAdmin() {
   setNav('admin');
   if (!state.me.isAdmin) { $app.innerHTML = '<div class="card">管理者だけが使えます。</div>'; return; }
@@ -1227,6 +1234,10 @@ async function renderAdmin() {
         <select name="kind" style="width:auto"><option value="all">出馬表+オッズ+近5走+結果</option><option value="shutuba">出馬表</option><option value="odds">オッズ</option><option value="result">結果</option><option value="past">近5走</option></select>
         <button class="btn">取得</button></form>
     </div>
+    ${window.KB_API ? `<div class="card"><h2>出走予定馬の確認</h2>
+      <p class="muted small">netkeiba から何が返ってきているかを調べます（保存はしません）。結果をコピーして送ってください。</p>
+      <form id="f-probe" class="row"><input type="date" name="date" value="${nextSaturday(state.info.today)}" style="width:auto"><button class="btn">調べる</button></form>
+      <div id="probe-out"></div></div>` : ''}
     <div class="card"><h2>次に取得する予定</h2>
       <div class="log">${s.pending.map((j) => `<div>${esc(j.kind)} ${esc(j.id || j.date)}</div>`).join('') || '<span class="muted">なし</span>'}</div></div>
     <div class="card"><h2>取得ログ</h2>
@@ -1241,6 +1252,20 @@ async function renderAdmin() {
       const r = await withBusy(btn, () => withPopup('netkeiba から取得しています…（数十秒かかることがあります）', () => api('/api/admin/fetch', { method: 'POST', body })));
       toast(`✓ ${r.message}`);
       if (seq === routeSeq) renderAdmin();
+    } catch (e) { toast(e.message); }
+  };
+  const fp = document.getElementById('f-probe');
+  if (fp) fp.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = fp.querySelector('button');
+    try {
+      const r = await withBusy(btn, () => withPopup('netkeiba を調べています…', () => api('/api/admin/probe', { method: 'POST', body: { date: fp.date.value } })));
+      const out = document.getElementById('probe-out');
+      out.innerHTML = `<pre class="probe">${esc(r.report)}</pre><button class="btn small" id="probe-copy">結果をコピー</button>`;
+      document.getElementById('probe-copy').onclick = async () => {
+        try { await navigator.clipboard.writeText(r.report); toast('✓ コピーしました'); }
+        catch (e) { const range = document.createRange(); range.selectNodeContents(out.querySelector('pre')); getSelection().removeAllRanges(); getSelection().addRange(range); toast('選択しました。コピーしてください'); }
+      };
     } catch (e) { toast(e.message); }
   };
   document.getElementById('f-list').onsubmit = (ev) => { ev.preventDefault(); run({ kind: 'list', date: ev.target.date.value }, ev.target.querySelector('button')); };

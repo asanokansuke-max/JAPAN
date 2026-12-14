@@ -35,7 +35,7 @@ export async function fetchShutuba(id) {
   // 出馬表ページのオッズは空のことが多いので、取得済みのオッズを消さない
   if (cur.entries && r.entries) {
     for (const e of r.entries) {
-      const old = cur.entries.find((x) => x.umaban === e.umaban);
+      const old = cur.entries.find((x) => (e.horseId && x.horseId === e.horseId) || (e.umaban != null && x.umaban === e.umaban && x.name === e.name) || x.name === e.name);
       if (old && e.odds == null) { e.odds = old.odds; e.ninki = old.ninki; }
       if (old?.past && old.name === e.name) e.past = old.past;
     }

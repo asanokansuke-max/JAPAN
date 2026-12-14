@@ -237,6 +237,11 @@ on('POST', /^\/api\/admin\/fetch$/, { admin: true }, ({ body }) => {
   return { ok: true, message: '取得しました' };
 });
 
+on('POST', /^\/api\/admin\/probe$/, { admin: true }, ({ body }) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')) fail(400, '日付を YYYY-MM-DD で指定してください');
+  return { report: scheduler.probeReport(body.date) };
+});
+
 on('POST', /^\/api\/admin\/users\/(\w+)\/reset-pin$/, { admin: true }, ({ params, body }) => {
   const pin = String(body.pin || '');
   if (!/^\d{4,8}$/.test(pin)) fail(400, '4〜8桁の数字にしてください');
