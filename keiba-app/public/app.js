@@ -742,29 +742,84 @@ function openWizard(entries, draft, onAdd) {
   render();
 }
 
+const MARK_POINT = { '◎': 5, '○': 4, '▲': 3, '△': 2, '☆': 1, '✓': 1 };
+const AVATAR_COLORS = ['#ffd23f', '#3fa9f5', '#ff4f8b', '#12b76a', '#9b6bff', '#ff9f1c'];
+const avatarColor = (id = '') => AVATAR_COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+
 function paneAll(data) {
   const { race } = data;
-  const nameOf = (n) => race.entries?.find((e) => e.umaban === Number(n))?.name || '';
+  const entryOf = (n) => race.entries?.find((e) => e.umaban === Number(n));
   const rankOf = (n) => race.result?.order?.find((o) => o.umaban === Number(n))?.rank;
+  const rankChip = (n) => { const r = rankOf(n); return r ? `<em class="rank r${Math.min(r, 4)}">${r}着</em>` : ''; };
+  const uma = (n) => `<span class="uma w${entryOf(n)?.waku ?? ''}">${n}</span>`;
   const pane = document.getElementById('pane');
-  const preds = [...data.predictions].sort((a, b) => (b.ret ?? 0) - (a.ret ?? 0));
-  pane.innerHTML = `<div class="card">
-    ${data.hiddenCount ? `<div class="notice">ほかに ${data.hiddenCount} 人が予想しています。あなたが予想を保存するか、発走時刻になると見られます。</div>` : ''}
-    ${preds.length ? preds.map((p) => {
-      const marks = Object.entries(p.marks || {}).sort((a, b) => MARK_ORDER.indexOf(a[1]) - MARK_ORDER.indexOf(b[1]));
-      const profit = p.settled ? p.ret - p.invest : null;
-      return `<div class="pred">
-        <div class="pred-head"><span class="avatar">${esc((p.user?.name || '?').slice(0, 1))}</span>
-          <span class="pred-who"><span class="pred-name one">${esc(p.user?.name)}</span><span class="pred-time">${fmtDateTime(p.updatedAt)}</span></span>
-          <span class="pred-money">${p.settled && p.tickets.length ? `<b class="${profit > 0 ? 'plus' : 'minus'}">${profit > 0 ? '+' : ''}${yen(profit)}</b><small>収支</small>` : p.tickets.length ? `<b>${yen(p.invest)}</b><small>購入</small>` : ''}</span></div>
-        <div class="pred-marks">${marks.map(([n, m]) => `<span>${mk(m)}<b class="num">${n}</b> ${esc(nameOf(n))}${rankOf(n) ? ` <em class="rank r${Math.min(rankOf(n), 4)}">${rankOf(n)}着</em>` : ''}</span>`).join('')}</div>
-        ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
-          <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
-          <span class="t-side"><span class="num">${t.points}点×${t.amount}円</span>${t.ret > 0 ? `<span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
-        ${p.comment ? `<div class="comment-text">${esc(p.comment)}</div>` : ''}
-      </div>`;
-    }).join('') : '<p class="muted">まだ見られる予想がありません。</p>'}
-  </div>`;
+  const settled = data.predictions.some((p) => p.settled);
+  const preds = [...data.predictions].sort((a, b) => (settled ? (b.ret - b.invest) - (a.ret - a.invest) : 0)
+    || (a.user?.id === state.me.id ? -1 : b.user?.id === state.me.id ? 1 : 0)
+    || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+
+  // みんなの評価（印を点数にして合計）
+  const score = {};
+  for (const p of data.predictions) {
+    for (const [n, m] of Object.entries(p.marks || {})) {
+      score[n] ||= { n: Number(n), pt: 0, marks: [] };
+      score[n].pt += MARK_POINT[m] || 0;
+      score[n].marks.push({ m, who: p.user?.name || '' });
+    }
+  }
+  const top = Object.values(score).sort((a, b) => b.pt - a.pt).slice(0, 5);
+  const maxPt = top[0]?.pt || 1;
+  const totalInvest = data.predictions.reduce((s2, p) => s2 + (p.invest || 0), 0);
+  const totalRet = data.predictions.reduce((s2, p) => s2 + (p.ret || 0), 0);
+  const hitters = data.predictions.filter((p) => p.settled && p.ret > 0).length;
+
+  const summary = top.length ? `
+    <section class="card consensus">
+      <div class="cs-head"><h2>みんなの評価</h2>
+        <span class="cs-stats">${data.predictions.length}人${settled ? `・的中${hitters}人・払戻計 ${yen(totalRet)}` : totalInvest ? `・購入計 ${yen(totalInvest)}` : ''}</span></div>
+      <ol class="cs-list">${top.map((x, i) => `
+        <li class="${i === 0 ? 'first' : ''}">
+          <span class="cs-no">${i + 1}</span>
+          ${uma(x.n)}
+          <span class="cs-main">
+            <span class="cs-name"><b class="one">${esc(entryOf(x.n)?.name || '')}</b>${rankChip(x.n)}</span>
+            <span class="cs-bar"><i style="width:${Math.round((x.pt / maxPt) * 100)}%"></i></span>
+          </span>
+          <span class="cs-marks">${x.marks.sort((a, b) => MARK_ORDER.indexOf(a.m) - MARK_ORDER.indexOf(b.m)).map((y) => `<span title="${esc(y.who)}">${mk(y.m)}</span>`).join('')}</span>
+          <b class="cs-pt">${x.pt}<small>pt</small></b>
+        </li>`).join('')}</ol>
+      <p class="hint">◎5・○4・▲3・△2・☆✓1 で合計した点数です。</p>
+    </section>` : '';
+
+  const cards = preds.map((p) => {
+    const marks = Object.entries(p.marks || {}).sort((a, b) => MARK_ORDER.indexOf(a[1]) - MARK_ORDER.indexOf(b[1]));
+    const profit = p.settled ? p.ret - p.invest : null;
+    const mine = p.user?.id === state.me.id;
+    const hit = p.settled && p.ret > 0;
+    const maxPay = Math.max(0, ...p.tickets.flatMap((t) => (t.hits || []).map((h) => h.pay)));
+    return `<article class="card member ${mine ? 'mine' : ''} ${hit ? 'hit' : ''}">
+      <header class="m-head">
+        <span class="m-avatar" style="background:${avatarColor(p.user?.id)}">${esc((p.user?.name || '?').slice(0, 1))}</span>
+        <span class="m-who"><b class="one">${esc(p.user?.name)}${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
+        ${hit ? `<span class="stamp ${payTier(maxPay)}">的中</span>` : ''}
+        <span class="m-money">${p.settled && p.tickets.length
+          ? `<b class="${profit > 0 ? 'plus' : profit < 0 ? 'minus' : ''}">${profit > 0 ? '+' : ''}${yen(profit)}</b><small>払戻 ${yen(p.ret)} / ${yen(p.invest)}</small>`
+          : p.tickets.length ? `<b>${yen(p.invest)}</b><small>${p.tickets.reduce((s2, t) => s2 + (t.points || 0), 0)}点</small>` : '<small>買い目なし</small>'}</span>
+      </header>
+      ${marks.length ? `<ul class="m-marks">${marks.map(([n, m]) => `<li>${mk(m)}${uma(n)}<span class="one">${esc(entryOf(n)?.name || '')}</span>${rankChip(n)}</li>`).join('')}</ul>` : ''}
+      ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
+        <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
+        <span class="t-side"><span class="num">${t.points}点×${t.amount}円</span>${t.ret > 0 ? `<span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${p.comment ? `<blockquote class="m-comment">${esc(p.comment)}</blockquote>` : ''}
+    </article>`;
+  }).join('');
+
+  pane.innerHTML = `
+    ${data.hiddenCount ? `<div class="locked"><span class="lock-ico" aria-hidden="true"></span><div><b>あと${data.hiddenCount}人の予想は非公開</b><small>自分の予想を保存するか、発走時刻になると見られます。</small></div>
+      ${data.started ? '' : '<button class="btn primary small" id="go-card">予想する</button>'}</div>` : ''}
+    ${summary}
+    ${cards || '<div class="card muted">まだ見られる予想がありません。</div>'}`;
+  pane.querySelector('#go-card')?.addEventListener('click', () => document.querySelector('#tabs [data-tab="card"]').click());
 }
 
 const PAY_LABEL = { tansho: '単勝', fukusho: '複勝', wakuren: '枠連', umaren: '馬連', wide: 'ワイド', umatan: '馬単', sanrenpuku: '3連複', sanrentan: '3連単' };
