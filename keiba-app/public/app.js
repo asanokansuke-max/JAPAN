@@ -39,7 +39,7 @@ async function api(path, opts = {}) {
     data = await res.json().catch(() => ({}));
   }
   data ||= {};
-  if (status === 401 && !path.startsWith('/api/login')) { location.hash = '#/login'; throw new Error(data.error); }
+  if (status === 401 && !path.startsWith('/api/login')) { nav.go('#/login', { replace: true }); throw new Error(data.error); }
   if (status >= 400) { const e = new Error(data.error || `エラー (${status})`); e.data = data; throw e; }
   return data;
 }
@@ -85,19 +85,19 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMen
 document.getElementById('logout').onclick = async () => {
   await api('/api/logout', { method: 'POST' });
   state.me = null;
-  location.hash = '#/login';
+  nav.go('#/login');
 };
 
 // ---------- ルーター ----------
 async function route() {
-  const hash = location.hash.slice(1) || '/';
+  const hash = nav.get().slice(1) || '/';
   const parts = hash.split('/').filter(Boolean);
   try {
     if (!state.info) {
       state.info = await api('/api/me');
       state.me = state.info.user;
     }
-    if (!state.me && parts[0] !== 'login') { location.hash = '#/login'; return; }
+    if (!state.me && parts[0] !== 'login') { nav.go('#/login', { replace: true }); return; }
     if (parts[0] === 'login') return renderLogin();
     if (parts[0] === 'r') return renderRace(parts[1], parts[2]);
     if (parts[0] === 'rank') return renderRanking(parts[1]);
@@ -107,8 +107,58 @@ async function route() {
     if (e.message) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
   }
 }
-window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
-route();
+
+// ---------- 画面の移動 ----------
+// GAS の Web アプリは画面が iframe の中にあり location.hash が使えないので、今いる場所を自前で持つ。
+// 戻るボタンは、GAS では google.script.history、ふつうのブラウザでは history API で効かせる。
+const nav = (() => {
+  const gh = window.google?.script?.history;
+  let cur = gh ? '' : location.hash;
+  const show = () => { window.scrollTo(0, 0); route(); };
+  if (gh) {
+    gh.setChangeHandler((e) => { cur = e.location?.hash ? `#${e.location.hash}` : ''; show(); });
+  } else {
+    const sync = () => { if (location.hash !== cur) { cur = location.hash; show(); } };
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+  }
+  return {
+    get: () => cur,
+    go(hash, { replace = false } = {}) {
+      if (hash === cur) { show(); return; }
+      cur = hash;
+      try {
+        if (gh) (replace ? gh.replace : gh.push)(null, null, hash.slice(1));
+        else history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+      } catch (e) { /* 履歴に積めなくても画面は動かす */ }
+      show();
+    },
+    start() {
+      if (gh && window.google.script.url) {
+        window.google.script.url.getLocation((loc) => { cur = loc?.hash ? `#${loc.hash}` : ''; route(); });
+      } else route();
+    },
+  };
+})();
+
+// 画面内の「#/...」リンクは自前で移動する
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('a[href^="#"]');
+  if (!a || a.target || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return;
+  ev.preventDefault();
+  nav.go(a.getAttribute('href'));
+});
+
+// 読み込みで止まったときに、理由が画面に出るようにする
+window.addEventListener('error', (ev) => {
+  if ($app.querySelector('.muted.center')) $app.innerHTML = `<div class="card error">画面の読み込みでエラーが起きました：${esc(ev.message)}</div>`;
+});
+setTimeout(() => {
+  const loading = $app.querySelector('.muted.center');
+  if (loading) loading.textContent = '読み込みに時間がかかっています…（通信が遅いか、サーバーでエラーが起きている可能性があります）';
+}, 15000);
+
+nav.start();
 
 // ---------- ログイン ----------
 function renderLogin() {
@@ -131,7 +181,7 @@ function renderLogin() {
       const r = await api('/api/login', { method: 'POST', body: Object.fromEntries(f) });
       state.me = r.user;
       state.info.user = r.user;
-      location.hash = '#/';
+      nav.go('#/');
     } catch (e) {
       document.getElementById('err').textContent = e.message;
     }

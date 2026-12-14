@@ -1055,7 +1055,7 @@ table.entries { table-layout: fixed; }
     }
     data || (data = {});
     if (status === 401 && !path.startsWith("/api/login")) {
-      location.hash = "#/login";
+      nav.go("#/login", { replace: true });
       throw new Error(data.error);
     }
     if (status >= 400) {
@@ -1109,10 +1109,10 @@ table.entries { table-layout: fixed; }
   document.getElementById("logout").onclick = async () => {
     await api("/api/logout", { method: "POST" });
     state.me = null;
-    location.hash = "#/login";
+    nav.go("#/login");
   };
   async function route() {
-    const hash = location.hash.slice(1) || "/";
+    const hash = nav.get().slice(1) || "/";
     const parts = hash.split("/").filter(Boolean);
     try {
       if (!state.info) {
@@ -1120,7 +1120,7 @@ table.entries { table-layout: fixed; }
         state.me = state.info.user;
       }
       if (!state.me && parts[0] !== "login") {
-        location.hash = "#/login";
+        nav.go("#/login", { replace: true });
         return;
       }
       if (parts[0] === "login") return renderLogin();
@@ -1132,11 +1132,69 @@ table.entries { table-layout: fixed; }
       if (e.message) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
     }
   }
-  window.addEventListener("hashchange", () => {
-    window.scrollTo(0, 0);
-    route();
+  var nav = (() => {
+    var _a, _b;
+    const gh = (_b = (_a = window.google) == null ? void 0 : _a.script) == null ? void 0 : _b.history;
+    let cur = gh ? "" : location.hash;
+    const show = () => {
+      window.scrollTo(0, 0);
+      route();
+    };
+    if (gh) {
+      gh.setChangeHandler((e) => {
+        var _a2;
+        cur = ((_a2 = e.location) == null ? void 0 : _a2.hash) ? `#${e.location.hash}` : "";
+        show();
+      });
+    } else {
+      const sync = () => {
+        if (location.hash !== cur) {
+          cur = location.hash;
+          show();
+        }
+      };
+      window.addEventListener("popstate", sync);
+      window.addEventListener("hashchange", sync);
+    }
+    return {
+      get: () => cur,
+      go(hash, { replace = false } = {}) {
+        if (hash === cur) {
+          show();
+          return;
+        }
+        cur = hash;
+        try {
+          if (gh) (replace ? gh.replace : gh.push)(null, null, hash.slice(1));
+          else history[replace ? "replaceState" : "pushState"](null, "", hash);
+        } catch (e) {
+        }
+        show();
+      },
+      start() {
+        if (gh && window.google.script.url) {
+          window.google.script.url.getLocation((loc) => {
+            cur = (loc == null ? void 0 : loc.hash) ? `#${loc.hash}` : "";
+            route();
+          });
+        } else route();
+      }
+    };
+  })();
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest('a[href^="#"]');
+    if (!a || a.target || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return;
+    ev.preventDefault();
+    nav.go(a.getAttribute("href"));
   });
-  route();
+  window.addEventListener("error", (ev) => {
+    if ($app.querySelector(".muted.center")) $app.innerHTML = `<div class="card error">\u753B\u9762\u306E\u8AAD\u307F\u8FBC\u307F\u3067\u30A8\u30E9\u30FC\u304C\u8D77\u304D\u307E\u3057\u305F\uFF1A${esc(ev.message)}</div>`;
+  });
+  setTimeout(() => {
+    const loading = $app.querySelector(".muted.center");
+    if (loading) loading.textContent = "\u8AAD\u307F\u8FBC\u307F\u306B\u6642\u9593\u304C\u304B\u304B\u3063\u3066\u3044\u307E\u3059\u2026\uFF08\u901A\u4FE1\u304C\u9045\u3044\u304B\u3001\u30B5\u30FC\u30D0\u30FC\u3067\u30A8\u30E9\u30FC\u304C\u8D77\u304D\u3066\u3044\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\uFF09";
+  }, 15e3);
+  nav.start();
   function renderLogin() {
     var _a;
     setNav(null);
@@ -1158,7 +1216,7 @@ table.entries { table-layout: fixed; }
         const r = await api("/api/login", { method: "POST", body: Object.fromEntries(f) });
         state.me = r.user;
         state.info.user = r.user;
-        location.hash = "#/";
+        nav.go("#/");
       } catch (e) {
         document.getElementById("err").textContent = e.message;
       }
