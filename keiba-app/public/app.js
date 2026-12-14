@@ -42,6 +42,7 @@ function setNav(name) {
   document.getElementById('menu-btn').hidden = !me;
   document.getElementById('nav-admin').hidden = !me?.isAdmin;
   document.getElementById('page-title').textContent = PAGE_TITLE[name] || '';
+  setBack(null);
   if (me) {
     const initial = (me.name || '?').slice(0, 1);
     document.getElementById('me-initial').textContent = initial;
@@ -51,6 +52,14 @@ function setNav(name) {
   }
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
   closeMenu();
+}
+
+// 詳細画面ではヘッダー左上を戻るボタンにする
+function setBack(href, label) {
+  const b = document.getElementById('back-btn');
+  b.hidden = !href;
+  document.querySelector('.topbar .brand').hidden = !!href;
+  if (href) { b.href = href; document.getElementById('back-text').textContent = label; }
 }
 
 // ---------- メニュー ----------
@@ -259,6 +268,7 @@ async function renderRace(id, tab) {
   const data = await api(`/api/races/${id}`);
   const { race, started } = data;
   document.getElementById('page-title').textContent = `${race.venue}${race.raceNo}R`;
+  setBack(`#/d/${race.date}`, `${fmtDate(race.date)} ${race.venue}`);
   const mine = data.predictions.find((p) => p.user.id === state.me.id);
   const draft = {
     marks: { ...(mine?.marks || {}) },
@@ -276,8 +286,7 @@ async function renderRace(id, tab) {
 
   $app.innerHTML = `
     <div class="card race-head hero ${gradeRank(race.grade) <= 3 ? `hero-${esc(race.grade)}` : ''}">
-      <div class="row"><a href="#/d/${race.date}" class="back">← ${fmtDate(race.date)} ${esc(race.venue)}</a><span class="spacer"></span>
-        <a class="back" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a></div>
+      <a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a>
       ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}

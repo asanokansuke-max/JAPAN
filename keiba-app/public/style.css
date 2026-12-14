@@ -566,3 +566,12 @@ table.entries { table-layout: fixed; }
 .day-arrow { display: grid; place-items: center; width: 36px; height: 56px; border-radius: 12px; text-decoration: none; font-size: 26px; font-weight: 800;
   color: var(--green-d); background: var(--card); box-shadow: var(--shadow); }
 .day-arrow.off { opacity: .3; pointer-events: none; }
+
+/* ---------- 戻るボタン（ヘッダー左上） ---------- */
+.back-btn { display: inline-flex; align-items: center; gap: 4px; height: 42px; padding: 0 16px 0 10px; border-radius: 999px; text-decoration: none;
+  background: var(--green); color: #fff; font-weight: 800; font-size: 15px; box-shadow: 0 3px 0 var(--green-d); white-space: nowrap; flex: none; }
+.back-btn[hidden], .brand[hidden] { display: none; }
+.back-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--green-d); }
+.back-arrow { font-size: 26px; line-height: 1; margin-top: -3px; }
+.src-link { float: right; font-size: 12px; font-weight: 800; text-decoration: none; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.22); color: inherit; position: relative; z-index: 1; }
+.hero-G1 .src-link { background: rgba(43,29,0,.12); }
