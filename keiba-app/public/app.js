@@ -114,7 +114,7 @@ async function renderHome(date) {
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
     ${venues.map((v) => `
       <section class="card venue">
-        <h2>${esc(v)} <span class="muted small">${fmtDate(date)}</span></h2>
+        <h2><span class="venue-name">${esc(v)}</span> <span class="muted small">${fmtDate(date)}</span></h2>
         <div class="races">
           ${races.filter((r) => r.venue === v).map(raceItem).join('')}
         </div>
@@ -160,9 +160,9 @@ async function renderRace(id, tab) {
       : race.postAt ? `<span class="status">締切 ${fmtDateTime(race.postAt)}（発走時刻）</span>` : '';
 
   $app.innerHTML = `
-    <div class="card race-head">
-      <div class="row"><a href="#/d/${race.date}" class="muted small">← ${fmtDate(race.date)} ${esc(race.venue)}</a><span class="spacer"></span>
-        <a class="muted small" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a></div>
+    <div class="card race-head hero">
+      <div class="row"><a href="#/d/${race.date}" class="back">← ${fmtDate(race.date)} ${esc(race.venue)}</a><span class="spacer"></span>
+        <a class="back" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a></div>
       <h1>${esc(race.venue)}${race.raceNo}R ${grade(race.grade)}${esc(race.name)}</h1>
       <div class="sub">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, race.weather && `天候:${race.weather}`, race.baba && `馬場:${race.baba}`].filter(Boolean).map(esc).join(' ／ ')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
@@ -197,9 +197,26 @@ async function renderRace(id, tab) {
   }
 }
 
+const MARK_CLASS = { '◎': 'm1', '○': 'm2', '▲': 'm3', '△': 'm4', '☆': 'm5', '✓': 'm6' };
+const mk = (m) => (m ? `<span class="mk ${MARK_CLASS[m] || ''}">${m}</span>` : '');
+
 function summaryMarks(s) {
   if (!s) return '';
-  return MARK_ORDER.filter((m) => s[m]).map((m) => `${m}${s[m]}`).join(' ');
+  return MARK_ORDER.filter((m) => s[m]).map((m) => `<span class="sm">${mk(m)}<b>${s[m]}</b></span>`).join('');
+}
+
+const BET_HINT = {
+  tansho: '1着', fukusho: '3着以内', wakuren: '1・2着の枠', umaren: '1・2着',
+  wide: '3着内に2頭', umatan: '1着→2着', sanrenpuku: '1〜3着', sanrentan: '1→2→3着',
+};
+
+// 買い目に含まれる馬の名前（列ごと）
+function ticketNames(t, entries) {
+  if (BET_TYPES[t.type]?.frame) return '';
+  const name = (n) => `${n}${entries.find((e) => e.umaban === n)?.name || ''}`;
+  const cols = t.cols.map((c) => c.map(name).join('・'));
+  const text = cols.join(BET_TYPES[t.type]?.ordered && t.mode !== 'box' ? ' → ' : ' ／ ');
+  return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
 function paneCard(data, draft, locked) {
@@ -210,36 +227,33 @@ function paneCard(data, draft, locked) {
 
   const rows = entries.map((e) => `
     <tr class="${e.scratched ? 'scratched' : ''} ${e.ninki === 1 ? 'pop1' : ''}">
-      <td><span class="waku w${e.waku}">${e.waku ?? ''}</span></td>
-      <td class="num" style="font-weight:700">${e.umaban}</td>
-      <td><div class="horse">${esc(e.name)}</div><div class="jockey">${esc(e.sexAge)} ${e.weight ?? ''} ${esc(e.jockey)}<span class="hide-sm"> ／ ${esc(e.trainer)}</span></div></td>
-      <td class="hide-sm small">${esc(e.bodyWeight || '')}</td>
-      <td class="num odds" style="text-align:right">${e.odds ?? '-'}<div class="small muted">${e.ninki ? `${e.ninki}人気` : ''}</div></td>
+      <td><span class="uma w${e.waku}">${e.umaban}</span></td>
+      <td><div class="horse">${esc(e.name)}</div><div class="jockey">${esc(e.sexAge)} ${e.weight ?? ''} ${esc(e.jockey)}<span class="hide-sm"> ／ ${esc(e.trainer)} ／ ${esc(e.bodyWeight || '')}</span></div></td>
+      <td class="num odds">${e.odds ?? '-'}${e.ninki ? `<div class="ninki">${e.ninki}人気</div>` : ''}</td>
       <td class="summary-marks">${summaryMarks(markSummary[e.umaban])}</td>
-      <td><button class="mark-btn ${draft.marks[e.umaban] ? 'set' : ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''}>${draft.marks[e.umaban] || ''}</button></td>
+      <td><button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button></td>
     </tr>`).join('');
 
   pane.innerHTML = `
-    ${entries.length ? `<div class="card table-scroll">
-      <table class="list">
-        <thead><tr><th>枠</th><th>番</th><th>馬名・騎手</th><th class="hide-sm">馬体重</th><th style="text-align:right">単勝</th><th>みんな</th><th>印</th></tr></thead>
+    ${entries.length ? `<div class="card flush">
+      <table class="list entries">
+        <thead><tr><th>馬番</th><th>馬名・騎手</th><th class="r">単勝</th><th>みんな</th><th class="c">印</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <p class="muted small" style="margin:8px 0 0">「印」をタップすると ◎→○→▲→△→☆→✓→なし の順に変わります（◎○▲は1頭ずつ）。</p>
+      <p class="hint">印をタップ → ${MARK_ORDER.map(mk).join('')} → なし（${uniq.map(mk).join('')} は1頭ずつ）</p>
     </div>` : ''}
     <div class="card">
-      <h2>買い目</h2>
+      <h2>🎫 買い目</h2>
       <ul class="ticket-list" id="tickets"></ul>
       ${locked ? '' : '<div id="builder"></div>'}
       <label class="field"><span>見解・コメント</span><textarea id="comment" maxlength="1000" ${locked ? 'disabled' : ''} placeholder="狙い、展開予想など">${esc(draft.comment)}</textarea></label>
-      ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<div class="row"><span class="total" id="grand"></span><span class="spacer"></span><button class="btn primary" id="save">予想を保存</button></div>'}
+      ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<div class="save-bar"><span class="total" id="grand"></span><button class="btn primary big" id="save">予想を保存</button></div>'}
     </div>`;
 
-  pane.querySelectorAll('.mark-btn').forEach((b) => {
-    b.onclick = () => {
-      const n = b.dataset.umaban;
-      const cur = draft.marks[n];
-      let i = MARK_ORDER.indexOf(cur);
+  pane.querySelectorAll('.mark-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const n = btn.dataset.umaban;
+      let i = MARK_ORDER.indexOf(draft.marks[n]);
       // 次の印へ（◎○▲が他の馬で使われていたら飛ばす）
       for (;;) {
         i++;
@@ -248,8 +262,8 @@ function paneCard(data, draft, locked) {
         const usedElsewhere = uniq.includes(next) && Object.entries(draft.marks).some(([k, m]) => m === next && k !== n);
         if (!usedElsewhere) { draft.marks[n] = next; break; }
       }
-      b.textContent = draft.marks[n] || '';
-      b.classList.toggle('set', !!draft.marks[n]);
+      btn.textContent = draft.marks[n] || '';
+      btn.className = `mark-btn ${MARK_CLASS[draft.marks[n]] || ''}`;
       renderBuilder();
     };
   });
@@ -258,13 +272,15 @@ function paneCard(data, draft, locked) {
     const ul = document.getElementById('tickets');
     ul.innerHTML = draft.tickets.length ? draft.tickets.map((t, i) => {
       const pts = expandTicket(t).length;
-      return `<li><span>${esc(ticketLabel(t))}</span><span class="spacer"></span><span class="num small">${pts}点×${t.amount}円</span>
-        ${locked ? '' : `<button class="btn small" data-del="${i}">削除</button>`}</li>`;
-    }).join('') : '<li class="muted small">まだ買い目がありません</li>';
-    ul.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { draft.tickets.splice(Number(b.dataset.del), 1); renderTickets(); }; });
+      return `<li><div class="t-main"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span><b>${esc(ticketLabel(t).replace(/^\S+\s/, ''))}</b>
+        <div class="t-names">${esc(ticketNames(t, entries))}</div></div>
+        <span class="num small">${pts}点×${t.amount}円</span>
+        ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}</li>`;
+    }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
+    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     const g = document.getElementById('grand');
-    if (g) g.textContent = `合計 ${yen(total)}`;
+    if (g) g.innerHTML = `合計 <b>${yen(total)}</b>`;
   };
 
   // 買い目を組み立てる
@@ -274,60 +290,80 @@ function paneCard(data, draft, locked) {
     if (!el) return;
     const def = BET_TYPES[b.type];
     const isFrame = !!def.frame;
-    const numbers = isFrame
+    // 行: 馬（枠連は枠）
+    const rowsData = isFrame
       ? [...new Set(entries.map((e) => e.waku))].filter(Boolean).sort((x, y) => x - y)
-      : entries.filter((e) => !e.scratched).map((e) => e.umaban);
-    const markOf = (n) => (isFrame ? '' : draft.marks[n] || '');
-    const colCount = b.mode === 'box' || def.picks === 1 ? 1 : def.picks;
-    const colNames = b.mode === 'box' ? ['ボックス'] : def.picks === 1 ? ['馬番'] : def.ordered ? ['1着', '2着', '3着'] : ['1頭目', '2頭目', '3頭目'];
-    const t = { type: b.type, mode: def.picks === 1 ? 'form' : b.mode, cols: b.cols.slice(0, colCount), amount: b.amount };
+        .map((w) => ({ n: w, waku: w, label: `${w}枠`, name: entries.filter((e) => e.waku === w).map((e) => e.name).join('・'), odds: '' }))
+      : entries.filter((e) => !e.scratched).map((e) => ({ n: e.umaban, waku: e.waku, label: e.umaban, name: e.name, odds: e.odds ?? '', mark: draft.marks[e.umaban] }));
+    const mode = def.picks === 1 ? 'form' : b.mode;
+    const colCount = mode === 'box' ? 1 : def.picks;
+    const colNames = mode === 'box' ? ['選ぶ'] : def.picks === 1 ? ['選ぶ'] : def.ordered ? ['1着', '2着', '3着'] : ['1頭目', '2頭目', '3頭目'];
+    const t = { type: b.type, mode, cols: b.cols.slice(0, colCount), amount: b.amount };
     const pts = expandTicket(t).length;
+    const hasMarks = !isFrame && Object.keys(draft.marks).length > 0;
 
     el.innerHTML = `<div class="builder">
-      <div class="segment" id="b-type">${Object.entries(BET_TYPES).map(([k, d]) => `<button data-v="${k}" class="${k === b.type ? 'on' : ''}">${d.label}</button>`).join('')}</div>
-      ${def.picks > 1 ? `<div style="margin-top:8px" class="segment" id="b-mode">
-        <button data-v="form" class="${b.mode === 'form' ? 'on' : ''}">通常・流し・フォーメーション</button>
-        <button data-v="box" class="${b.mode === 'box' ? 'on' : ''}">ボックス</button></div>` : ''}
-      ${Array.from({ length: colCount }, (_, ci) => `
-        <div class="col-label">${colNames[ci]}${isFrame ? '（枠番）' : ''}
-          ${!isFrame && Object.keys(draft.marks).length ? `<button class="btn small" data-fill="${ci}">印の馬</button>` : ''}
-          <button class="btn small" data-clear="${ci}">クリア</button></div>
-        <div class="nums" data-col="${ci}">${numbers.map((n) => `<button data-n="${n}" class="${b.cols[ci].includes(n) ? 'on' : ''}">${n}${markOf(n) ? `<small>${markOf(n)}</small>` : ''}</button>`).join('')}</div>`).join('')}
-      <div class="row" style="margin-top:10px">
-        <label class="row small">1点 <input type="number" id="b-amount" min="100" step="100" value="${b.amount}" style="width:100px"> 円</label>
-        <span class="spacer"></span>
-        <span class="num">${pts}点 ${yen(pts * b.amount)}</span>
-        <button class="btn primary small" id="b-add" ${pts ? '' : 'disabled'}>追加</button>
+      <div class="bet-types" role="radiogroup" aria-label="券種">${Object.entries(BET_TYPES).map(([k, d]) => `
+        <button role="radio" aria-checked="${k === b.type}" data-v="${k}" class="bt-tile bt-${k} ${k === b.type ? 'on' : ''}"><b>${d.label}</b><small>${BET_HINT[k]}</small></button>`).join('')}</div>
+      ${def.picks > 1 ? `<div class="switch" id="b-mode">
+        <button data-v="form" class="${mode === 'form' ? 'on' : ''}">通常・流し<small>フォーメーション</small></button>
+        <button data-v="box" class="${mode === 'box' ? 'on' : ''}">ボックス<small>全組み合わせ</small></button></div>
+        <p class="hint">${mode === 'box' ? '選んだ馬の組み合わせをすべて買います。' : `列ごとに馬を選びます。各列1頭なら通常、${colNames[0]}を1頭にして他を複数にすれば流しです。`}</p>` : ''}
+      <div class="pick-table" style="--cols:${colCount}">
+        <div class="ph">${isFrame ? '枠' : '馬番'}</div><div class="ph">${isFrame ? '馬' : '馬名'}</div><div class="ph r">${isFrame ? '' : '単勝'}</div>
+        ${colNames.slice(0, colCount).map((c, ci) => `<div class="ph c col-head c${ci}">${c}
+          <span class="col-acts">${hasMarks ? `<button data-fill="${ci}" title="印の馬を選ぶ">印</button>` : ''}<button data-all="${ci}" title="全部">全</button></span></div>`).join('')}
+        ${rowsData.map((r) => `
+          <div class="pc"><span class="uma w${r.waku}">${r.label}</span></div>
+          <div class="pc pname">${r.mark ? mk(r.mark) : ''}<span>${esc(r.name)}</span></div>
+          <div class="pc r num small">${r.odds}</div>
+          ${Array.from({ length: colCount }, (_, ci) => `<div class="pc c"><button class="pick c${ci} ${b.cols[ci].includes(r.n) ? 'on' : ''}" data-col="${ci}" data-n="${r.n}" aria-pressed="${b.cols[ci].includes(r.n)}" aria-label="${r.label} ${colNames[ci]}"></button></div>`).join('')}`).join('')}
+      </div>
+      <div class="amount">
+        <span class="small muted">1点</span>
+        <div class="stepper"><button data-step="-100" aria-label="100円減らす">−</button><input type="number" id="b-amount" min="100" step="100" value="${b.amount}" inputmode="numeric"><span>円</span><button data-step="100" aria-label="100円増やす">＋</button></div>
+        ${[100, 500, 1000].map((v) => `<button class="chip ${b.amount === v ? 'on' : ''}" data-amt="${v}">${v}</button>`).join('')}
+      </div>
+      <div class="add-bar">
+        <div><span class="pts">${pts}</span>点 <b>${yen(pts * b.amount)}</b></div>
+        <button class="btn accent" id="b-add" ${pts ? '' : 'disabled'}>＋ 買い目に追加</button>
       </div></div>`;
 
-    el.querySelector('#b-type').onclick = (ev) => { const v = ev.target.dataset.v; if (v) { b.type = v; b.cols = [[], [], []]; renderBuilder(); } };
+    el.querySelector('.bet-types').onclick = (ev) => { const v = ev.target.closest('[data-v]')?.dataset.v; if (v) { b.type = v; b.cols = [[], [], []]; renderBuilder(); } };
     el.querySelector('#b-mode')?.addEventListener('click', (ev) => { const v = ev.target.dataset.v; if (v) { b.mode = v; renderBuilder(); } });
-    el.querySelectorAll('.nums').forEach((box) => {
-      box.onclick = (ev) => {
-        const btn = ev.target.closest('button');
-        if (!btn) return;
-        const ci = Number(box.dataset.col);
-        const n = Number(btn.dataset.n);
-        const col = b.cols[ci];
+    el.querySelectorAll('.pick').forEach((x) => {
+      x.onclick = () => {
+        const col = b.cols[Number(x.dataset.col)];
+        const n = Number(x.dataset.n);
         const i = col.indexOf(n);
         if (i >= 0) col.splice(i, 1); else col.push(n);
-        col.sort((x, y) => x - y);
+        col.sort((p, q) => p - q);
         renderBuilder();
       };
     });
     el.querySelectorAll('[data-fill]').forEach((x) => {
       x.onclick = () => {
-        b.cols[Number(x.dataset.fill)] = Object.keys(draft.marks).map(Number).filter((n) => numbers.includes(n)).sort((p, q) => p - q);
+        b.cols[Number(x.dataset.fill)] = rowsData.filter((r) => r.mark).map((r) => r.n);
         renderBuilder();
       };
     });
-    el.querySelectorAll('[data-clear]').forEach((x) => { x.onclick = () => { b.cols[Number(x.dataset.clear)] = []; renderBuilder(); }; });
-    el.querySelector('#b-amount').onchange = (ev) => { b.amount = Math.max(100, Math.round(Number(ev.target.value) / 100) * 100 || 100); renderBuilder(); };
+    el.querySelectorAll('[data-all]').forEach((x) => {
+      x.onclick = () => {
+        const ci = Number(x.dataset.all);
+        b.cols[ci] = b.cols[ci].length === rowsData.length ? [] : rowsData.map((r) => r.n);
+        renderBuilder();
+      };
+    });
+    const setAmount = (v) => { b.amount = Math.min(100000, Math.max(100, Math.round(Number(v) / 100) * 100 || 100)); renderBuilder(); };
+    el.querySelector('#b-amount').onchange = (ev) => setAmount(ev.target.value);
+    el.querySelectorAll('[data-step]').forEach((x) => { x.onclick = () => setAmount(b.amount + Number(x.dataset.step)); });
+    el.querySelectorAll('[data-amt]').forEach((x) => { x.onclick = () => setAmount(x.dataset.amt); });
     el.querySelector('#b-add').onclick = () => {
       draft.tickets.push({ ...t, cols: t.cols.map((c) => [...c]) });
       b.cols = [[], [], []];
       renderBuilder();
       renderTickets();
+      toast('買い目に追加しました（保存を忘れずに）');
     };
   }
 
@@ -363,11 +399,12 @@ function paneAll(data) {
       const marks = Object.entries(p.marks || {}).sort((a, b) => MARK_ORDER.indexOf(a[1]) - MARK_ORDER.indexOf(b[1]));
       const profit = p.settled ? p.ret - p.invest : null;
       return `<div class="pred">
-        <div class="pred-head"><span class="pred-name">${esc(p.user?.name)}</span>
+        <div class="pred-head"><span class="avatar">${esc((p.user?.name || '?').slice(0, 1))}</span><span class="pred-name">${esc(p.user?.name)}</span>
           ${p.settled && p.tickets.length ? `<span class="num ${profit > 0 ? 'plus' : 'minus'}">${profit > 0 ? '+' : ''}${yen(profit)}</span><span class="muted small">（払戻 ${yen(p.ret)} / ${yen(p.invest)}）</span>` : p.tickets.length ? `<span class="muted small">${yen(p.invest)}</span>` : ''}
           <span class="spacer"></span><span class="muted small">${fmtDateTime(p.updatedAt)}</span></div>
-        <div class="pred-marks">${marks.map(([n, m]) => `<span>${m} ${n} ${esc(nameOf(n))}${rankOf(n) ? ` <b>(${rankOf(n)}着)</b>` : ''}</span>`).join('')}</div>
-        ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><span>${esc(t.label)}</span><span class="spacer"></span>
+        <div class="pred-marks">${marks.map(([n, m]) => `<span>${mk(m)}<b class="num">${n}</b> ${esc(nameOf(n))}${rankOf(n) ? ` <em class="rank r${Math.min(rankOf(n), 4)}">${rankOf(n)}着</em>` : ''}</span>`).join('')}</div>
+        ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><div class="t-main"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span><b>${esc(t.label.replace(/^\S+\s/, ''))}</b>
+          <div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
           <span class="num small">${t.points}点×${t.amount}円${t.ret > 0 ? ` → <b>${yen(t.ret)}</b>` : ''}</span></li>`).join('')}</ul>` : ''}
         ${p.comment ? `<div class="comment-text">${esc(p.comment)}</div>` : ''}
       </div>`;
@@ -384,7 +421,7 @@ function paneResult(data) {
   pane.innerHTML = `
     <div class="card table-scroll"><h2>着順</h2>
       <table class="list"><thead><tr><th>着</th><th>番</th><th>馬名</th><th class="hide-sm">騎手</th><th>タイム</th><th class="hide-sm">着差</th><th>人気</th><th style="text-align:right">単勝</th></tr></thead>
-      <tbody>${r.order.map((o) => `<tr><td><b>${esc(o.rankText || o.rank)}</b></td><td class="num">${o.umaban}</td><td class="horse">${esc(o.name)}</td>
+      <tbody>${r.order.map((o) => `<tr><td><em class="rank r${Math.min(o.rank || 4, 4)}">${esc(o.rankText || o.rank)}</em></td><td><span class="uma w${o.waku}">${o.umaban}</span></td><td class="horse">${esc(o.name)}</td>
         <td class="hide-sm small">${esc(o.jockey || '')}</td><td class="num small">${esc(o.time || '')}</td><td class="hide-sm small">${esc(o.margin || '')}</td>
         <td class="num">${o.ninki ?? ''}</td><td class="num" style="text-align:right">${o.odds ?? ''}</td></tr>`).join('')}</tbody></table>
     </div>
@@ -434,7 +471,7 @@ async function renderRanking(period = 'all') {
     <div class="card table-scroll"><h2>回収率ランキング</h2>
       ${rows.length ? `<table class="list rank-table"><thead><tr><th></th><th>名前</th><th style="text-align:right">回収率</th><th style="text-align:right">収支</th>
         <th style="text-align:right">的中率</th><th style="text-align:right" class="hide-sm">◎勝率</th><th style="text-align:right" class="hide-sm">◎複勝率</th><th style="text-align:right">R数</th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b>${r.bestRace ? `<div class="muted small">最高 ${yen(r.bestPay)}（<a href="#/r/${r.bestRace.id}">${esc(r.bestRace.venue)}${r.bestRace.raceNo}R</a>）</div>` : ''}</td>
+      <tbody>${rows.map((r, i) => `<tr><td class="medal">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td><b>${esc(r.name)}</b>${r.bestRace ? `<div class="muted small">最高 ${yen(r.bestPay)}（<a href="#/r/${r.bestRace.id}">${esc(r.bestRace.venue)}${r.bestRace.raceNo}R</a>）</div>` : ''}</td>
         <td class="num" style="text-align:right"><b>${pct(r.recovery)}</b></td>
         <td class="num ${r.profit > 0 ? 'plus' : 'minus'}" style="text-align:right">${r.profit > 0 ? '+' : ''}${yen(r.profit)}</td>
         <td class="num" style="text-align:right">${pct(r.hitRate)}</td>
