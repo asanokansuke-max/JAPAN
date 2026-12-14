@@ -266,10 +266,10 @@ document.addEventListener('click', (ev) => {
 
 // 読み込みで止まったときに、理由が画面に出るようにする
 window.addEventListener('error', (ev) => {
-  if ($app.querySelector('.muted.center')) $app.innerHTML = `<div class="card error">画面の読み込みでエラーが起きました：${esc(ev.message)}</div>`;
+  if (document.getElementById('boot-loading')) $app.innerHTML = `<div class="card error">画面の読み込みでエラーが起きました：${esc(ev.message)}</div>`;
 });
 setTimeout(() => {
-  const loading = $app.querySelector('.muted.center');
+  const loading = document.getElementById('boot-loading');
   if (loading) loading.textContent = '読み込みに時間がかかっています…（通信が遅いか、サーバーでエラーが起きている可能性があります）';
 }, 15000);
 

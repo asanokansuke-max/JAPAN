@@ -9,7 +9,7 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function stuck() {
     var app = document.getElementById('app');
-    return app && app.querySelector('.muted.center');
+    return document.getElementById('boot-loading');
   }
   function show(lines) {
     var app = document.getElementById('app');
