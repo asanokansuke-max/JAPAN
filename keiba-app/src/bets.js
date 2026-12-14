@@ -85,6 +85,9 @@ export function normalizeTicket(t) {
   const amount = Number(t.amount);
   if (!(Number.isInteger(amount) && amount % 100 === 0 && amount >= 100 && amount <= 1000000)) throw new Error('金額は100円単位で入力してください');
   const ticket = { type: t.type, mode, cols, amount };
+  // 画面での買い方（表示用）。ながしは軸の頭数も持つ
+  if (['normal', 'nagashi', 'formation', 'box'].includes(t.kind)) ticket.kind = t.kind;
+  if (ticket.kind === 'nagashi') ticket.axis = t.axis === 2 ? 2 : 1;
   const points = expandTicket(ticket).length;
   if (points === 0) throw new Error(`${def.label}の買い目が組めません（馬の選び方を確認してください）`);
   if (points > 1000) throw new Error('1つの買い目は1000点までです');
@@ -118,6 +121,10 @@ export function ticketLabel(t) {
   if (!def) return '';
   const fmt = (c) => c.join(',');
   if (t.mode === 'box') return `${def.label} ボックス ${fmt(t.cols[0] || [])}`;
+  if (t.kind === 'nagashi') {
+    const axis = t.cols.slice(0, t.axis || 1).map((c) => c[0]);
+    return `${def.label} ながし 軸${axis.join(def.ordered ? '→' : ',')} 相手${fmt(t.cols.at(-1) || [])}`;
+  }
   if (t.cols.every((c) => c.length === 1)) return `${def.label} ${t.cols.map((c) => c[0]).join(def.ordered ? '→' : '-')}`;
   return `${def.label} フォーメーション ${t.cols.map(fmt).join(' / ')}`;
 }

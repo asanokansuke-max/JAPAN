@@ -48,3 +48,13 @@ test('入力のチェック', () => {
   assert.equal(ticketLabel({ type: 'umatan', mode: 'form', cols: [[4], [7]] }), '馬単 4→7');
   assert.equal(ticketLabel({ type: 'umaren', mode: 'box', cols: [[1, 4, 7]] }), '馬連 ボックス 1,4,7');
 });
+
+test('ながしの表示と点数', () => {
+  const t = normalizeTicket({ type: 'sanrenpuku', mode: 'form', kind: 'nagashi', axis: 1, cols: [[4], [1, 7, 9], [1, 7, 9]], amount: 100 });
+  assert.equal(t.points, 3);
+  assert.equal(ticketLabel(t), '3連複 ながし 軸4 相手1,7,9');
+  const t2 = normalizeTicket({ type: 'sanrenpuku', mode: 'form', kind: 'nagashi', axis: 2, cols: [[4], [7], [1, 9, 12]], amount: 100 });
+  assert.equal(t2.points, 3);
+  assert.equal(ticketLabel(t2), '3連複 ながし 軸4,7 相手1,9,12');
+  assert.equal(ticketLabel(normalizeTicket({ type: 'umatan', mode: 'form', kind: 'nagashi', axis: 1, cols: [[4], [1, 2]], amount: 100 })), '馬単 ながし 軸4 相手1,2');
+});
