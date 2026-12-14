@@ -1,0 +1,123 @@
+// 馬券の種類・買い目の展開・的中判定
+
+export const BET_TYPES = {
+  tansho:     { label: '単勝',  picks: 1, ordered: true },
+  fukusho:    { label: '複勝',  picks: 1, ordered: true },
+  wakuren:    { label: '枠連',  picks: 2, ordered: false, frame: true },
+  umaren:     { label: '馬連',  picks: 2, ordered: false },
+  wide:       { label: 'ワイド', picks: 2, ordered: false },
+  umatan:     { label: '馬単',  picks: 2, ordered: true },
+  sanrenpuku: { label: '3連複', picks: 3, ordered: false },
+  sanrentan:  { label: '3連単', picks: 3, ordered: true },
+};
+
+export const MARKS = ['◎', '○', '▲', '△', '☆', '✓'];
+// ◎○▲ は1頭ずつ、それ以外は何頭でも
+export const UNIQUE_MARKS = ['◎', '○', '▲'];
+
+function comboKey(type, combo) {
+  const def = BET_TYPES[type];
+  const c = def.ordered ? combo : [...combo].sort((a, b) => a - b);
+  return c.join('-');
+}
+
+function permutations(arr, k) {
+  if (k === 0) return [[]];
+  const out = [];
+  arr.forEach((x, i) => {
+    const rest = arr.filter((_, j) => j !== i);
+    for (const p of permutations(rest, k - 1)) out.push([x, ...p]);
+  });
+  return out;
+}
+
+function combinations(arr, k) {
+  if (k === 0) return [[]];
+  const out = [];
+  arr.forEach((x, i) => {
+    for (const c of combinations(arr.slice(i + 1), k - 1)) out.push([x, ...c]);
+  });
+  return out;
+}
+
+/**
+ * 買い目を1点ずつの組み合わせに展開する。
+ * ticket = { type, mode: 'form' | 'box', cols: [[1,2],[3],[4,5]], amount }
+ *  - form: 1列目×2列目×3列目（フォーメーション。1頭ずつなら通常、軸1頭なら流し）
+ *  - box : cols[0] の馬のボックス
+ */
+export function expandTicket(ticket) {
+  const def = BET_TYPES[ticket.type];
+  if (!def) return [];
+  const k = def.picks;
+  const seen = new Map();
+  let raw = [];
+  if (ticket.mode === 'box') {
+    const pool = [...new Set((ticket.cols?.[0] || []).map(Number))].sort((a, b) => a - b);
+    raw = def.ordered ? permutations(pool, k) : combinations(pool, k);
+    if (def.frame) for (const f of pool) raw.push([f, f]); // 枠連のゾロ目
+  } else {
+    const cols = (ticket.cols || []).slice(0, k).map((c) => [...new Set((c || []).map(Number))]);
+    if (cols.length < k) return [];
+    raw = [[]];
+    for (const col of cols) {
+      const next = [];
+      for (const r of raw) for (const x of col) next.push([...r, x]);
+      raw = next;
+    }
+    raw = raw.filter((c) => def.frame || new Set(c).size === c.length);
+  }
+  for (const c of raw) {
+    if (c.some((n) => !Number.isInteger(n) || n < 1 || n > 18)) continue;
+    const key = comboKey(ticket.type, c);
+    if (!seen.has(key)) seen.set(key, def.ordered ? c : [...c].sort((a, b) => a - b));
+  }
+  return [...seen.values()];
+}
+
+export function normalizeTicket(t) {
+  const def = BET_TYPES[t?.type];
+  if (!def) throw new Error('馬券の種類が正しくありません');
+  const mode = t.mode === 'box' ? 'box' : 'form';
+  const cols = (Array.isArray(t.cols) ? t.cols : [])
+    .slice(0, mode === 'box' ? 1 : def.picks)
+    .map((c) => [...new Set((Array.isArray(c) ? c : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 18))].sort((a, b) => a - b));
+  const amount = Number(t.amount);
+  if (!(Number.isInteger(amount) && amount % 100 === 0 && amount >= 100 && amount <= 1000000)) throw new Error('金額は100円単位で入力してください');
+  const ticket = { type: t.type, mode, cols, amount };
+  const points = expandTicket(ticket).length;
+  if (points === 0) throw new Error(`${def.label}の買い目が組めません（馬の選び方を確認してください）`);
+  if (points > 1000) throw new Error('1つの買い目は1000点までです');
+  return { ...ticket, points };
+}
+
+/**
+ * 払戻（payouts[type] = [{ combo:[..], pay: 100円あたりの払戻 }]）と照合する。
+ * 返り値 { points, invest, ret, hits:[{combo, pay}] }
+ */
+export function judgeTicket(ticket, payouts) {
+  const combos = expandTicket(ticket);
+  const invest = combos.length * ticket.amount;
+  const list = payouts?.[ticket.type] || [];
+  const hits = [];
+  let ret = 0;
+  for (const c of combos) {
+    const key = comboKey(ticket.type, c);
+    for (const p of list) {
+      if (comboKey(ticket.type, p.combo) === key) {
+        hits.push({ combo: c, pay: p.pay });
+        ret += Math.round((p.pay * ticket.amount) / 100);
+      }
+    }
+  }
+  return { points: combos.length, invest, ret, hits };
+}
+
+export function ticketLabel(t) {
+  const def = BET_TYPES[t.type];
+  if (!def) return '';
+  const fmt = (c) => c.join(',');
+  if (t.mode === 'box') return `${def.label} ボックス ${fmt(t.cols[0] || [])}`;
+  if (t.cols.every((c) => c.length === 1)) return `${def.label} ${t.cols.map((c) => c[0]).join(def.ordered ? '→' : '-')}`;
+  return `${def.label} フォーメーション ${t.cols.map(fmt).join(' / ')}`;
+}

@@ -3,3 +3,8 @@
 
 # Apps Script のプロジェクト設定（個人環境ごとに異なるため共有しない）
 shinsei-app/.clasp.json
+
+# 競馬予想ボード
+keiba-app/node_modules/
+keiba-app/data/
+keiba-app/demo-data/

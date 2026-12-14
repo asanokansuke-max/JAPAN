@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { parseRaceList, parseShutuba, parseOdds, parseResult, parseRaceId } from '../src/sources/netkeiba.js';
+
+const fx = (f) => fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
+
+test('race_id を分解する', () => {
+  assert.deepEqual(parseRaceId('202609050411'), { id: '202609050411', year: '2026', venueCode: '09', venue: '阪神', kai: 5, day: 4, raceNo: 11 });
+  assert.equal(parseRaceId('abc'), null);
+});
+
+test('レース一覧', () => {
+  const list = parseRaceList(fx('race_list.html'), '2026-12-20');
+  assert.equal(list.length, 3);
+  const asahi = list.find((r) => r.id === '202609050411');
+  assert.equal(asahi.name, '朝日杯FS');
+  assert.equal(asahi.grade, 'G1');
+  assert.equal(asahi.venue, '阪神');
+  assert.equal(asahi.startTime, '15:40');
+  assert.equal(asahi.postAt, '2026-12-20T06:40:00.000Z');
+  assert.equal(asahi.course, '芝1600m');
+  assert.equal(asahi.headcount, 18);
+  assert.equal(list.find((r) => r.raceNo === 1).surface, 'ダート');
+});
+
+test('出馬表', () => {
+  const r = parseShutuba(fx('shutuba.html'), '202609050611');
+  assert.equal(r.name, '朝日杯FS');
+  assert.equal(r.grade, 'G1');
+  assert.equal(r.date, '2026-12-20');
+  assert.equal(r.startTime, '15:40');
+  assert.equal(r.baba, '良');
+  assert.equal(r.weather, '晴');
+  assert.equal(r.entries.length, 3);
+  const [a, b, c] = r.entries;
+  assert.deepEqual([a.waku, a.umaban, a.name, a.sexAge, a.weight, a.jockey, a.trainer, a.bodyWeight, a.odds, a.ninki],
+    [1, 1, 'サンプルアロー', '牡2', 56, 'ルメール', '木村', '480(+4)', 2.8, 1]);
+  assert.equal(b.odds, null);
+  assert.equal(b.ninki, null);
+  assert.equal(c.scratched, true);
+});
+
+test('オッズ', () => {
+  const o = parseOdds(fx('odds.json'));
+  assert.deepEqual(o.odds[1], { odds: 2.6, ninki: 1 });
+  assert.deepEqual(o.odds[3], { odds: null, ninki: 0 });
+});
+
+test('結果と払戻', () => {
+  const r = parseResult(fx('result.html'));
+  assert.equal(r.confirmed, true);
+  assert.equal(r.order.length, 4);
+  assert.deepEqual([r.order[0].rank, r.order[0].umaban, r.order[0].name, r.order[0].ninki, r.order[0].odds, r.order[0].time], [1, 4, 'サンプルアロー', 1, 2.6, '1:33.4']);
+  assert.equal(r.order[3].rank, null);
+  assert.equal(r.order[3].rankText, '中止');
+  assert.deepEqual(r.payouts.tansho, [{ combo: [4], pay: 260, ninki: 1 }]);
+  assert.deepEqual(r.payouts.fukusho.map((p) => [p.combo, p.pay, p.ninki]), [[[4], 120, 1], [[7], 190, 3], [[1], 480, 8]]);
+  assert.deepEqual(r.payouts.wakuren[0].combo, [2, 4]);
+  assert.deepEqual(r.payouts.umaren[0], { combo: [4, 7], pay: 820, ninki: 3 });
+  assert.deepEqual(r.payouts.wide.map((p) => [p.combo, p.pay]), [[[4, 7], 350], [[1, 4], 1020], [[1, 7], 1980]]);
+  assert.deepEqual(r.payouts.sanrentan[0], { combo: [4, 7, 1], pay: 12340, ninki: 35 });
+  assert.deepEqual(r.payouts.sanrenpuku[0].combo, [1, 4, 7]);
+});

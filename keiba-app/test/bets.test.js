@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { expandTicket, judgeTicket, normalizeTicket, ticketLabel } from '../src/bets.js';
+
+const payouts = {
+  tansho: [{ combo: [4], pay: 260 }],
+  fukusho: [{ combo: [4], pay: 120 }, { combo: [7], pay: 190 }, { combo: [1], pay: 480 }],
+  wakuren: [{ combo: [2, 4], pay: 780 }],
+  umaren: [{ combo: [4, 7], pay: 820 }],
+  wide: [{ combo: [4, 7], pay: 350 }, { combo: [1, 4], pay: 1020 }, { combo: [1, 7], pay: 1980 }],
+  umatan: [{ combo: [4, 7], pay: 1290 }],
+  sanrenpuku: [{ combo: [1, 4, 7], pay: 3560 }],
+  sanrentan: [{ combo: [4, 7, 1], pay: 12340 }],
+};
+
+test('点数の計算', () => {
+  assert.equal(expandTicket({ type: 'umaren', mode: 'box', cols: [[1, 4, 7, 9]] }).length, 6);
+  assert.equal(expandTicket({ type: 'umatan', mode: 'box', cols: [[1, 4, 7]] }).length, 6);
+  assert.equal(expandTicket({ type: 'sanrentan', mode: 'box', cols: [[1, 4, 7, 9]] }).length, 24);
+  assert.equal(expandTicket({ type: 'sanrenpuku', mode: 'box', cols: [[1, 4, 7, 9, 10]] }).length, 10);
+  // 3連単 1着4 → 2着1,7 → 3着1,7,9 = 4点
+  assert.equal(expandTicket({ type: 'sanrentan', mode: 'form', cols: [[4], [1, 7], [1, 7, 9]] }).length, 4);
+  // 3連複 軸4 → 相手1,7,9 の流し（1頭目4, 2・3頭目1,7,9）= 3点
+  assert.equal(expandTicket({ type: 'sanrenpuku', mode: 'form', cols: [[4], [1, 7, 9], [1, 7, 9]] }).length, 3);
+  // 馬連 同じ組み合わせは1点にまとめる
+  assert.equal(expandTicket({ type: 'umaren', mode: 'form', cols: [[4, 7], [4, 7]] }).length, 1);
+  // 枠連はゾロ目あり
+  assert.equal(expandTicket({ type: 'wakuren', mode: 'form', cols: [[2], [2, 4]] }).length, 2);
+});
+
+test('的中判定', () => {
+  assert.equal(judgeTicket({ type: 'tansho', mode: 'form', cols: [[4]], amount: 500 }, payouts).ret, 1300);
+  assert.equal(judgeTicket({ type: 'fukusho', mode: 'form', cols: [[1]], amount: 100 }, payouts).ret, 480);
+  const wide = judgeTicket({ type: 'wide', mode: 'box', cols: [[1, 4, 7]], amount: 100 }, payouts);
+  assert.deepEqual([wide.points, wide.invest, wide.ret, wide.hits.length], [3, 300, 3350, 3]);
+  assert.equal(judgeTicket({ type: 'umaren', mode: 'form', cols: [[7], [4]], amount: 200 }, payouts).ret, 1640);
+  assert.equal(judgeTicket({ type: 'umatan', mode: 'form', cols: [[7], [4]], amount: 100 }, payouts).ret, 0);
+  assert.equal(judgeTicket({ type: 'sanrentan', mode: 'form', cols: [[4], [1, 7], [1, 7, 9]], amount: 100 }, payouts).ret, 12340);
+  assert.equal(judgeTicket({ type: 'sanrenpuku', mode: 'box', cols: [[7, 1, 4]], amount: 100 }, payouts).ret, 3560);
+  assert.equal(judgeTicket({ type: 'wakuren', mode: 'form', cols: [[4], [2]], amount: 100 }, payouts).ret, 780);
+});
+
+test('入力のチェック', () => {
+  assert.throws(() => normalizeTicket({ type: 'x', cols: [[1]], amount: 100 }));
+  assert.throws(() => normalizeTicket({ type: 'umaren', mode: 'form', cols: [[1], [1]], amount: 100 }));
+  assert.throws(() => normalizeTicket({ type: 'tansho', mode: 'form', cols: [[1]], amount: 50 }));
+  assert.equal(normalizeTicket({ type: 'umaren', mode: 'box', cols: [[1, 2, 3]], amount: 300 }).points, 3);
+  assert.equal(ticketLabel({ type: 'umatan', mode: 'form', cols: [[4], [7]] }), '馬単 4→7');
+  assert.equal(ticketLabel({ type: 'umaren', mode: 'box', cols: [[1, 4, 7]] }), '馬連 ボックス 1,4,7');
+});
