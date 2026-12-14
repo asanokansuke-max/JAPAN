@@ -1,0 +1,100 @@
+// プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
+import { todayJst } from '../src/time.js';
+import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel } from '../src/bets.js';
+import { judgePrediction, ranking } from '../src/stats.js';
+import { makeDemoData } from '../src/demo-data.js';
+
+let n = 0;
+const newId = () => `p${Date.now().toString(36)}${(n++).toString(36)}`;
+const db = makeDemoData({ today: todayJst(), newId });
+db.meta = {
+  fetchLog: [
+    { at: new Date().toISOString(), level: 'info', message: 'プレビューでは自動取得は動きません（架空のデモデータ）' },
+  ],
+};
+let me = Object.values(db.users)[0];
+const pub = (u) => u && { id: u.id, name: u.name, isAdmin: !!u.isAdmin };
+const started = (r) => r.postAt && Date.now() >= new Date(r.postAt).getTime();
+
+function routeApi(method, path, body) {
+  const url = new URL(path, 'http://x');
+  const p = url.pathname;
+  const err = (status, error) => ({ status, data: { error } });
+  if (p === '/api/me') return { data: { user: pub(me), needPasscode: false, today: todayJst(), marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES } };
+  if (p === '/api/login') {
+    const name = String(body.name || '').trim();
+    if (!name || !/^\d{4,8}$/.test(body.pin || '')) return err(400, '名前と4〜8桁の暗証番号を入力してください');
+    let u = Object.values(db.users).find((x) => x.name === name);
+    if (u && u.pin && u.pin !== body.pin) return err(401, '暗証番号が違います');
+    if (!u) { u = { id: newId(), name, pin: body.pin, isAdmin: false }; db.users[u.id] = u; }
+    me = u;
+    return { data: { user: pub(u) } };
+  }
+  if (p === '/api/logout') { me = null; return { data: { ok: true } }; }
+  if (!me) return err(401, 'ログインしてください');
+
+  if (p === '/api/dates') {
+    const c = {};
+    for (const r of Object.values(db.races)) c[r.date] = (c[r.date] || 0) + 1;
+    return { data: { dates: Object.entries(c).sort().map(([date, count]) => ({ date, count })) } };
+  }
+  if (p === '/api/races') {
+    const date = url.searchParams.get('date');
+    const races = Object.values(db.races).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
+      const preds = Object.values(db.predictions).filter((x) => x.raceId === r.id);
+      return { ...r, entries: undefined, hasEntries: true, hasResult: !!r.result?.confirmed,
+        winner: r.result?.order?.find((o) => o.rank === 1)?.name || null,
+        predictionCount: preds.length, mine: preds.some((x) => x.userId === me.id) };
+    });
+    return { data: { date, races } };
+  }
+  let m = /^\/api\/races\/(\w+)$/.exec(p);
+  if (m) {
+    const race = db.races[m[1]];
+    if (!race) return err(404, 'レースが見つかりません');
+    const mine = db.predictions[`${race.id}:${me.id}`];
+    const canSee = started(race) || !!mine;
+    const all = Object.values(db.predictions).filter((x) => x.raceId === race.id);
+    const visible = all.filter((x) => x.userId === me.id || canSee);
+    const markSummary = {};
+    for (const x of visible) for (const [u, mk] of Object.entries(x.marks || {})) { markSummary[u] ||= {}; markSummary[u][mk] = (markSummary[u][mk] || 0) + 1; }
+    return { data: {
+      race: { ...race, sourceUrl: `https://race.netkeiba.com/race/shutuba.html?race_id=${race.id}` },
+      started: started(race), hiddenCount: all.length - visible.length, markSummary,
+      predictions: visible.map((x) => { const j = judgePrediction(x, race); return { user: pub(db.users[x.userId]), marks: x.marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
+      comments: db.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, user: pub(db.users[c.userId]) })),
+    } };
+  }
+  m = /^\/api\/races\/(\w+)\/prediction$/.exec(p);
+  if (m && method === 'PUT') {
+    const race = db.races[m[1]];
+    if (started(race) && !me.isAdmin) return err(400, '発走時刻を過ぎたので予想は変更できません');
+    try {
+      const tickets = (body.tickets || []).map(normalizeTicket);
+      db.predictions[`${race.id}:${me.id}`] = { raceId: race.id, userId: me.id, marks: body.marks || {}, tickets, comment: body.comment || '', updatedAt: new Date().toISOString() };
+    } catch (e) { return err(400, e.message); }
+    return { data: { ok: true } };
+  }
+  m = /^\/api\/races\/(\w+)\/comments$/.exec(p);
+  if (m) {
+    if (!String(body.text || '').trim()) return err(400, 'コメントを入力してください');
+    db.comments.push({ id: newId(), raceId: m[1], userId: me.id, text: String(body.text).trim(), createdAt: new Date().toISOString() });
+    return { data: { ok: true } };
+  }
+  m = /^\/api\/comments\/(\w+)$/.exec(p);
+  if (m) { db.comments = db.comments.filter((c) => c.id !== m[1]); return { data: { ok: true } }; }
+  if (p === '/api/ranking') { const period = url.searchParams.get('period') || 'all'; return { data: { period, rows: ranking(db, period) } }; }
+  if (p === '/api/admin/status') return { data: { fetchEnabled: false, log: db.meta.fetchLog, pending: [], users: Object.values(db.users).map(pub) } };
+  if (p.startsWith('/api/admin/')) return { data: { ok: true, message: 'プレビューでは取得できません' } };
+  return err(404, 'not found');
+}
+
+const realFetch = window.fetch.bind(window);
+window.fetch = async (path, opts = {}) => {
+  if (typeof path !== 'string' || !path.startsWith('/api/')) return realFetch(path, opts);
+  const { status = 200, data } = routeApi(opts.method || 'GET', path, opts.body ? JSON.parse(opts.body) : {});
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+};
+// プレビューの枠では confirm/prompt が使えないので置き換える
+window.confirm = () => true;
+window.prompt = () => null;

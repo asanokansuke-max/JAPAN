@@ -210,7 +210,7 @@ app.delete('/api/comments/:id', auth, wrap((req, res) => {
 
 app.get('/api/ranking', auth, (req, res) => {
   const period = String(req.query.period || 'all');
-  res.json({ period, rows: ranking(period) });
+  res.json({ period, rows: ranking(getDb(), period) });
 });
 
 // ---------- 管理 ----------

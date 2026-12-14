@@ -1,5 +1,4 @@
 // 予想の成績（収支・回収率・的中率・◎の成績）
-import { getDb } from './store.js';
 import { judgeTicket } from './bets.js';
 
 export function judgePrediction(pred, race) {
@@ -17,8 +16,7 @@ export function judgePrediction(pred, race) {
 }
 
 /** period: 'all' | 'YYYY' | 'YYYY-MM' | 'YYYY-MM-DD' */
-export function ranking(period = 'all') {
-  const db = getDb();
+export function ranking(db, period = 'all') {
   const rows = new Map();
   for (const u of Object.values(db.users)) {
     rows.set(u.id, {

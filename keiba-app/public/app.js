@@ -66,7 +66,7 @@ async function route() {
     if (e.message) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
   }
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 route();
 
 // ---------- ログイン ----------
