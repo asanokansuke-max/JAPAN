@@ -44,7 +44,6 @@ function setNav(name) {
   document.getElementById('page-title').textContent = PAGE_TITLE[name] || '';
   if (me) {
     const initial = (me.name || '?').slice(0, 1);
-    document.getElementById('me-initial').textContent = initial;
     document.getElementById('me-big').textContent = initial;
     document.getElementById('me-name').textContent = me.name;
     document.getElementById('me-role').textContent = me.isAdmin ? '管理者' : 'メンバー';

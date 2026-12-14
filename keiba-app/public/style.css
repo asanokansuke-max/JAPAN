@@ -827,3 +827,16 @@ table.entries { table-layout: fixed; }
 .tk-del { display: none; width: auto; height: auto; padding: 2px 8px; border-radius: 999px; background: #ff3b6b; color: #fff; font-size: 10px; font-weight: 800; line-height: 1.5; }
 .tk.sel .tk-del { display: block; }
 .tk.sel .tk-bubble { filter: brightness(.94); }
+
+/* メニューボタン：線だけ */
+.menu-btn { width: 44px; height: 44px; padding: 0; gap: 0; justify-content: center; border: 0; border-radius: 14px; background: transparent; }
+.menu-btn:hover { background: var(--soft); }
+.menu-btn:active { transform: scale(.92); }
+.burger { width: 24px; gap: 5px; align-items: flex-end; }
+.burger i { width: 100%; height: 2.5px; transition: transform .25s, width .25s, opacity .2s; }
+.burger i:nth-child(2) { width: 70%; }
+.burger i:nth-child(3) { width: 45%; }
+.menu-btn:hover .burger i { width: 100%; }
+.menu-btn[aria-expanded="true"] .burger i:nth-child(1) { transform: translateY(7.5px) rotate(45deg); }
+.menu-btn[aria-expanded="true"] .burger i:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .burger i:nth-child(3) { width: 100%; transform: translateY(-7.5px) rotate(-45deg); }
