@@ -364,23 +364,42 @@ function paneCard(data, draft, locked) {
   const pane = document.getElementById('pane');
   const uniq = state.info.uniqueMarks;
 
-  const rows = entries.map((e) => `
-    <tr class="${e.scratched ? 'scratched' : ''} ${e.ninki === 1 ? 'pop1' : ''}">
-      <td><span class="uma w${e.waku}">${e.umaban}</span></td>
-      <td><div class="horse one">${esc(e.name)}</div>
-        <div class="sub-line"><span class="one">${esc(e.sexAge)} ${e.weight ?? ''} ${esc(e.jockey)}<span class="hide-sm"> ／ ${esc(e.trainer)} ／ ${esc(e.bodyWeight || '')}</span></span>${summaryMarks(markSummary[e.umaban]) ? `<span class="summary-marks">${summaryMarks(markSummary[e.umaban])}</span>` : ''}</div></td>
-      <td class="num odds">${e.odds ?? '-'}<div class="ninki">${e.ninki ? `${e.ninki}人気` : '&nbsp;'}</div></td>
-      <td class="c"><button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button></td>
-    </tr>`).join('');
+  // 並び順（馬番順 / 人気順）
+  const sortBy = state.entrySort || 'umaban';
+  const list = [...entries].sort((a, b) => (sortBy === 'ninki'
+    ? (a.scratched - b.scratched) || (a.ninki || 99) - (b.ninki || 99)
+    : a.umaban - b.umaban));
+  // 人気の強さ（単勝オッズの逆数を1番人気=100%として）
+  const best = Math.max(...entries.filter((e) => e.odds > 0).map((e) => 1 / e.odds), 0);
+  const support = (e) => (e.odds > 0 && best ? Math.max(4, Math.round((100 / e.odds) / (100 * best) * 100)) : 0);
+
+  const rows = list.map((e) => {
+    const sm = summaryMarks(markSummary[e.umaban]);
+    const pop = e.ninki && e.ninki <= 3 ? `pop pop${e.ninki}` : 'pop';
+    return `
+    <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[e.umaban] ? 'marked' : ''}">
+      <div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>
+      <div class="hr-main">
+        <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
+        <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b><span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
+        <div class="hr-foot"><span class="bar"><i style="width:${support(e)}%"></i></span>${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
+      </div>
+      <div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span></div>
+      <button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button>
+    </div>`;
+  }).join('');
 
   pane.innerHTML = `
-    ${entries.length ? `<div class="card flush">
-      <table class="list entries">
-        <colgroup><col style="width:52px"><col><col style="width:70px"><col style="width:62px"></colgroup>
-        <thead><tr><th>馬番</th><th>馬名・騎手・みんなの印</th><th class="r">単勝</th><th class="c">印</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <p class="hint">印をタップ → ${MARK_ORDER.map(mk).join('')} → なし（${uniq.map(mk).join('')} は1頭ずつ）</p>
+    ${entries.length ? `<div class="card entry-card">
+      <div class="entry-head">
+        <div><b>出走 ${entries.filter((e) => !e.scratched).length}頭</b><span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
+        <div class="seg" role="group" aria-label="並び順">
+          <button data-sort="umaban" class="${sortBy === 'umaban' ? 'on' : ''}">馬番順</button>
+          <button data-sort="ninki" class="${sortBy === 'ninki' ? 'on' : ''}">人気順</button>
+        </div>
+      </div>
+      <div class="hr-list">${rows}</div>
+      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。バーは単勝オッズから見た人気の強さです。</p>
     </div>` : ''}
     <div class="card">
       <h2>🎫 買い目</h2>
@@ -390,6 +409,13 @@ function paneCard(data, draft, locked) {
       ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<div class="save-bar"><span class="total" id="grand"></span><button class="btn primary big" id="save">予想を保存</button></div>'}
     </div>`;
 
+  pane.querySelectorAll('[data-sort]').forEach((x) => {
+    x.onclick = () => {
+      draft.comment = document.getElementById('comment')?.value ?? draft.comment;
+      state.entrySort = x.dataset.sort;
+      paneCard(data, draft, locked);
+    };
+  });
   pane.querySelectorAll('.mark-btn').forEach((btn) => {
     btn.onclick = () => {
       const n = btn.dataset.umaban;
@@ -404,6 +430,7 @@ function paneCard(data, draft, locked) {
       }
       btn.textContent = draft.marks[n] || '';
       btn.className = `mark-btn ${MARK_CLASS[draft.marks[n]] || ''}`;
+      btn.closest('.hr')?.classList.toggle('marked', !!draft.marks[n]);
       renderBuilder();
     };
   });
