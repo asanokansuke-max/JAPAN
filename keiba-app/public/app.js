@@ -209,11 +209,11 @@ function renderDateBar(dates, date, today) {
   const tile = (d) => {
     const x = new Date(`${d.date}T12:00:00+09:00`);
     const wd = x.getDay();
-    return `<a class="day ${d.date === date ? 'on' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" href="#/d/${d.date}" ${d.date === date ? 'aria-current="date"' : ''}>
-      <small>${d.date === today ? '今日' : `${x.getMonth() + 1}月`}</small>
-      <b>${x.getDate()}</b>
-      <span class="wd">${WEEK[wd]}</span>
-      <span class="day-g ${d.top ? esc(d.top.grade) : ''}">${d.top ? esc(d.top.grade) : ''}</span>
+    const g = d.top?.grade;
+    return `<a class="day ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" href="#/d/${d.date}" ${d.date === date ? 'aria-current="date"' : ''} aria-label="${x.getMonth() + 1}月${x.getDate()}日${g ? ` ${esc(g)}あり` : ''}">
+      <span class="wd">${d.date === today ? '今日' : WEEK[wd]}</span>
+      <b><small>${x.getMonth() + 1}/</small>${x.getDate()}</b>
+      ${g ? `<i class="day-g ${esc(g)}">${esc(g)}</i>` : ''}
     </a>`;
   };
   return `<nav class="datebar" id="dates" aria-label="開催日">

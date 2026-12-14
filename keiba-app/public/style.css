@@ -840,3 +840,30 @@ table.entries { table-layout: fixed; }
 .menu-btn[aria-expanded="true"] .burger i:nth-child(1) { transform: translateY(7.5px) rotate(45deg); }
 .menu-btn[aria-expanded="true"] .burger i:nth-child(2) { opacity: 0; }
 .menu-btn[aria-expanded="true"] .burger i:nth-child(3) { width: 100%; transform: translateY(-7.5px) rotate(-45deg); }
+
+/* ロゴ：馬の横顔 */
+.logo svg { width: 28px; height: 28px; display: block; }
+.logo-eye { fill: #00a862; }
+
+/* 日付：すっきり版 */
+.datebar { grid-template-columns: 32px minmax(0, 1fr) 32px; gap: 4px; }
+.days { gap: 4px; padding: 4px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.day { position: relative; gap: 1px; padding: 8px 0 7px; border: 0; border-radius: 14px; background: transparent; box-shadow: none; line-height: 1.1; transition: background .15s; }
+.day:hover { transform: none; background: var(--soft); }
+.day .wd { font-size: 11px; font-weight: 800; color: var(--muted); }
+.day.today .wd { color: var(--green); }
+.day b { font-size: 19px; letter-spacing: -.02em; }
+.day b small { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0; margin-right: 1px; }
+.day-g { position: absolute; top: 3px; right: 3px; margin: 0; height: auto; min-width: 0; padding: 0 4px; border-radius: 5px; font-size: 8.5px; font-style: normal; line-height: 13px; }
+.day.on { background: var(--green); border: 0; box-shadow: 0 4px 12px color-mix(in srgb, var(--green) 40%, transparent); }
+.day.on .wd, .day.on b, .day.on b small { color: #fff; }
+.day.on b small { opacity: .8; }
+.day.on .day-g { background: #fff; color: var(--green-d); }
+.day.on .day-g.G1 { background: #ffd23f; color: #2b1d00; }
+.day-arrow { width: 32px; height: 32px; border-radius: 50%; font-size: 22px; background: transparent; box-shadow: none; color: var(--muted); }
+.day-arrow:hover { background: var(--card); color: var(--green-d); }
+.day { padding-bottom: 12px; }
+.day-g { top: auto; right: auto; bottom: 4px; left: 50%; transform: translateX(-50%); width: 6px; height: 6px; padding: 0; border-radius: 50%; font-size: 0; line-height: 0; }
+.day-g.G1 { width: 18px; border-radius: 3px; background: linear-gradient(90deg, #ffd23f, #ffb100); }
+.day.on .day-g { background: rgba(255,255,255,.85); }
+.day.on .day-g.G1 { background: #ffd23f; }
