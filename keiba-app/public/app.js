@@ -253,6 +253,16 @@ function raceItem(r) {
 // ---------- レース詳細 ----------
 const MARK_ORDER = ['◎', '○', '▲', '△', '☆', '✓'];
 
+const TAB_ICONS = {
+  card: '<path d="M4 5h16M4 10h16M4 15h16M4 20h10"/>',
+  all: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c3 .2 5 2.5 5 5.8"/>',
+  result: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8.5 20.5h7"/>',
+  talk: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/>',
+};
+const tabBtn = (key, label, icon, count) => `<button data-tab="${key}">
+  <span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${count ? `<span class="cnt">${count}</span>` : ''}</span>
+  <span class="tab-label">${label}</span></button>`;
+
 async function renderRace(id, tab) {
   setNav('home');
   const data = await api(`/api/races/${id}`);
@@ -297,10 +307,10 @@ async function renderRace(id, tab) {
       ${race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
     </div>
     <div class="tabs" id="tabs" style="--n:${race.result?.order?.length ? 4 : 3}">
-      <button data-tab="card">出馬表</button>
-      <button data-tab="all">みんな<span class="cnt">${data.predictions.length + data.hiddenCount}</span></button>
-      ${race.result?.order?.length ? '<button data-tab="result">結果</button>' : ''}
-      <button data-tab="talk">コメント<span class="cnt">${data.comments.length}</span></button>
+      ${tabBtn('card', '出馬表', TAB_ICONS.card)}
+      ${tabBtn('all', 'みんな', TAB_ICONS.all, data.predictions.length + data.hiddenCount)}
+      ${race.result?.order?.length ? tabBtn('result', '結果', TAB_ICONS.result) : ''}
+      ${tabBtn('talk', 'コメント', TAB_ICONS.talk, data.comments.length)}
     </div>
     <div id="pane"></div>`;
 
