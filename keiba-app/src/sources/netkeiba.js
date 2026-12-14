@@ -403,3 +403,36 @@ export function guessRaceIds(races, targetDate, { maxGapDays = 9, raceNos = [1, 
   }
   return ids.sort();
 }
+
+// ---------- この先の開催日のメイン（11R）の race_id ----------
+// 有馬記念やホープフルSのように2週間先でも登録馬が出ているレースを拾うため、
+// 場・回ごとに、分かっている最後の日目の続き（同じ回の残りの日）の11Rを並べる。日付は土日を数えた見込み。
+export function lookaheadIds(races, today, { span = 6, raceNo = 11, recentDays = 10, horizonDays = 21 } = {}) {
+  const ymd = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const base = new Date(`${today}T12:00:00+09:00`).getTime();
+  const from = ymd(new Date(base - recentDays * 86400000));
+  const until = ymd(new Date(base + horizonDays * 86400000));
+  const last = new Map();
+  const known = new Set(races.map((r) => r.id));
+  for (const r of races) {
+    const info = parseRaceId(r.id);
+    if (!info || !r.date || r.date < from) continue;
+    const key = `${info.year}${info.venueCode}${String(info.kai).padStart(2, '0')}`;
+    const cur = last.get(key);
+    if (!cur || info.day > cur.day) last.set(key, { day: info.day, date: r.date });
+  }
+  const out = [];
+  for (const [key, l] of last) {
+    const d = new Date(`${l.date}T12:00:00+09:00`);
+    let day = l.day;
+    while (day < Math.min(l.day + span, 12)) {
+      d.setUTCDate(d.getUTCDate() + 1);
+      const ds = ymd(d);
+      if (!isWeekend(ds)) continue;
+      day++;
+      const id = `${key}${String(day).padStart(2, '0')}${String(raceNo).padStart(2, '0')}`;
+      if (!known.has(id) && ds > today && ds <= until) out.push({ id, date: ds });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}

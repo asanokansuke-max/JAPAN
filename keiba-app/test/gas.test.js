@@ -130,9 +130,9 @@ test('GAS 版: 初期設定→登録→取得→予想→結果→ランキン�
   assert.equal(call('GET', '/api/races?date=2026-12-20').status, 401);
   assert.equal(call('GET', '/api/admin/status', null, b.token).status, 403);
 
-  // 自動取得: 1回目で7日分の一覧を取る
+  // 自動取得: 1回目で7日分の一覧を取る（＋先の大レースを探す準備）
   const t1 = ctx.tick();
-  assert.equal(t1.planned, 7);
+  assert.equal(t1.planned, 8);
   const dates = call('GET', '/api/dates', null, ta).data.dates;
   assert.deepEqual(dates.map((d) => d.date), ['2026-12-20']);
   assert.equal(dates[0].top.grade, 'G1');
@@ -276,10 +276,13 @@ test('GAS 版: レース一覧に未掲載の先の開催は、前の開催か�
   ctx.tick();
   ctx.tick();
   const home = call('GET', `/api/home?date=${target}`, null, token).data;
-  assert.ok(home.dates.some((d) => d.date === target), '日付バーに出る');
+  // 12/26 は1週間より先なので日付バーには出さず、「この先の大レース」の別枠に出す
+  assert.ok(!home.dates.some((d) => d.date === target));
+  const top = call('GET', '/api/home?date=2026-12-20', null, token).data;
+  assert.ok(top.ahead.some((r) => r.date === target && r.grade === 'G1' && r.id.slice(8, 10) === '05'), '別枠に出る');
   // （偽ページは前の開催の出馬表も 12/26 と名乗るので、推測した5日目のレースだけを数える）
   const guessed = home.races.filter((r) => r.id.slice(8, 10) === '05');
-  assert.equal(guessed.length, 24, '2場×12R');
+  assert.equal(guessed.length, 2, '1週間より先はメインの11Rだけ（2場）');
   assert.ok(guessed.every((r) => r.date === target && r.hasEntries && !r.drawFixed));
   core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
   assert.deepEqual(core.meta.probe, {});

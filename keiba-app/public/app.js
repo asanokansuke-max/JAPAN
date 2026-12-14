@@ -347,6 +347,9 @@ async function renderHome(date) {
     ${dateBar}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
     ${graded.length ? `<div class="features">${graded.map(featureCard).join('')}</div>` : ''}
+    ${home.ahead?.length ? `<section class="ahead" aria-label="この先の大レース">
+      <h2 class="ahead-h">この先の大レース<small>登録馬が出ています。枠順確定前でも印を付けられます</small></h2>
+      <div class="ahead-list">${home.ahead.map((r) => aheadCard(r, today)).join('')}</div></section>` : ''}
     ${venues.map((v) => {
       const list = races.filter((r) => r.venue === v);
       const main = [...list].sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || b.raceNo - a.raceNo).find((r) => r.raceNo === 11 || r.grade) || list.at(-1);
@@ -409,6 +412,20 @@ function featureCard(r) {
     <div class="f-foot">${foot}</div>
     <div class="f-cta"><span>${r.predictionCount ? `${r.predictionCount}人が予想中` : 'まだ誰も予想していません'}</span>
       <span class="f-btn">${r.hasResult ? '結果を見る' : r.mine ? '予想を見直す' : '予想する'} →</span></div>
+  </a>`;
+}
+
+// この先の大レース（有馬記念など、日付バーより先のもの）
+function aheadCard(r, today) {
+  const x = new Date(`${r.date}T12:00:00+09:00`);
+  const days = Math.round((x - new Date(`${today}T12:00:00+09:00`)) / 86400000);
+  return `<a class="ahead-card g-${esc(r.grade)}" href="#/r/${r.id}">
+    <div class="ah-date"><b>${x.getMonth() + 1}/${x.getDate()}</b><span>(${WEEK[x.getDay()]})</span><i>あと${days}日</i></div>
+    <div class="ah-main">
+      <div class="ah-name">${grade(r.grade)}${esc(r.name)}</div>
+      <div class="ah-meta">${esc(r.venue || '')}${r.raceNo}R${r.course ? `・${esc(r.course)}` : ''}${r.headcount ? `・${r.drawFixed ? '' : '登録'}${r.headcount}頭` : ''}</div>
+    </div>
+    <div class="ah-side ${r.mine ? 'mine' : ''}">${r.mine ? '予想済' : r.predictionCount ? `<b>${r.predictionCount}</b>人` : '予想する'}</div>
   </a>`;
 }
 

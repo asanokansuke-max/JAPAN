@@ -9,7 +9,7 @@ import { judgePrediction, ranking } from './stats.js';
 import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
 import { todayJst } from './time.js';
-import { summarizeRace, summarizeDates } from './summary.js';
+import { summarizeRace, summarizeDates, buildHome } from './summary.js';
 
 load();
 const SECRET = secret();
@@ -106,12 +106,7 @@ app.get('/api/dates', auth, (req, res) => {
 
 // 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
 app.get('/api/home', auth, (req, res) => {
-  const all = Object.values(getDb().races);
-  const dates = summarizeDates(all);
-  const today = todayJst();
-  const date = String(req.query.date || dates.find((d) => d.date >= today)?.date || dates.at(-1)?.date || today);
-  const races = all.filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => raceSummary(r, req.user.id));
-  res.json({ dates, date, races });
+  res.json(buildHome(Object.values(getDb().races), req.query.date, todayJst(), (r) => raceSummary(r, req.user.id)));
 });
 
 app.get('/api/races', auth, (req, res) => {

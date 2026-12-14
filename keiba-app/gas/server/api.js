@@ -5,7 +5,7 @@ import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
 import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
 import { judgePrediction, ranking } from '../../src/stats.js';
-import { summarizeRace, summarizeDates } from '../../src/summary.js';
+import { summarizeRace, summarizeDates, buildHome } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
 import { todayJst } from '../../src/time.js';
 
@@ -92,12 +92,7 @@ on('GET', /^\/api\/dates$/, {}, ({ core }) => ({ dates: summarizeDates(Object.va
 
 // 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
 on('GET', /^\/api\/home$/, {}, ({ core, query, user }) => {
-  const all = Object.values(core.races);
-  const dates = summarizeDates(all);
-  const today = todayJst();
-  const date = String(query.date || dates.find((d) => d.date >= today)?.date || dates[dates.length - 1]?.date || today);
-  const races = all.filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => raceSummary(core, r, user.id));
-  return { dates, date, races };
+  return buildHome(Object.values(core.races), query.date, todayJst(), (r) => raceSummary(core, r, user.id));
 });
 
 on('GET', /^\/api\/races$/, {}, ({ core, query, user }) => {

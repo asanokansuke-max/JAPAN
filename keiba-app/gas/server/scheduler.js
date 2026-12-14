@@ -12,7 +12,7 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
-import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds } from '../../src/sources/netkeiba.js';
+import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds } from '../../src/sources/netkeiba.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -63,7 +63,8 @@ export function fetchProbe(id, date) {
   if (found) applyShutuba(id, { ...r, date: r.date || date });
   withLock((core) => {
     delete core.meta.probe[id];
-    if (found && id.endsWith('11')) {
+    const raceDate = r.date || date;
+    if (found && id.endsWith('11') && raceDate <= addDays(todayJst(), 6)) {
       // 11Rが当たったら、同じ開催の他のレースも確かめる
       for (let no = 1; no <= 12; no++) {
         const other = id.slice(0, 10) + String(no).padStart(2, '0');
@@ -73,6 +74,17 @@ export function fetchProbe(id, date) {
     }
   });
   return found;
+}
+
+export function queueLookahead() {
+  let n = 0;
+  withLock((core) => {
+    for (const { id, date } of lookaheadIds(Object.values(core.races), todayJst())) {
+      if (!core.meta.probe[id]) { core.meta.probe[id] = date; n++; }
+    }
+    core.meta.lookaheadAt = nowIso();
+  });
+  return n;
 }
 
 export function fetchShutuba(id) {
@@ -165,17 +177,19 @@ export function planJobs(core, now = Date.now()) {
     const d = addDays(today, i);
     if (age(core.meta.listFetchedAt?.[d]) > 6 * HOUR) jobs.push({ kind: 'list', date: d });
   }
+  // 2〜3週間先の大レース（有馬記念など）: 12時間ごとに、同じ回の先の日の11Rに登録馬が出ていないか見る
+  if (age(core.meta.lookaheadAt) > 12 * HOUR) jobs.push({ kind: 'lookahead' });
   for (const [id, date] of Object.entries(core.meta.probe || {})) {
     if (date >= today) jobs.push({ kind: 'probe', id, date });
   }
   const nowJstTime = jstParts(new Date(now)).time;
   for (const r of Object.values(core.races)) {
-    if (r.date && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed) {
+    if (r.date && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed) {
       // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
       const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       if (!r.hasEntries || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
     }
-    if (r.hasEntries && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {
+    if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {
       jobs.push({ kind: 'past', id: r.id });
     }
     const post = r.postAt ? new Date(r.postAt).getTime() : null;
@@ -187,7 +201,7 @@ export function planJobs(core, now = Date.now()) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
     }
   }
-  const prio = { result: 0, odds: 1, shutuba: 2, probe: 3, past: 4, list: 5 };
+  const prio = { result: 0, odds: 1, shutuba: 2, probe: 3, past: 4, list: 5, lookahead: 6 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -196,6 +210,7 @@ export function runJob(job) {
   if (job.kind === 'list') return fetchRaceList(job.date);
   if (job.kind === 'shutuba') return fetchShutuba(job.id);
   if (job.kind === 'probe') return fetchProbe(job.id, job.date);
+  if (job.kind === 'lookahead') return queueLookahead();
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
   if (job.kind === 'result') return fetchResult(job.id);
@@ -311,6 +326,10 @@ export function probeReport(date) {
       out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'}`);
     }
   }
+  const ahead = lookaheadIds(Object.values(core.races), todayJst());
+  out.push('', `先の大レースの候補（11R）: ${ahead.map((x) => `${x.id}(${x.date.slice(5)})`).join(', ') || 'なし'}`);
+  const big = Object.values(core.races).filter((r) => r.date > addDays(todayJst(), 6) && r.hasEntries);
+  out.push(`見つかっている先のレース: ${big.map((r) => `${r.date.slice(5)} ${r.name || r.id}`).join(' / ') || 'なし'}`);
   const races = Object.values(core.races).filter((r) => r.date === date);
   out.push('', `アプリに入っているこの日のレース ${races.length}件（出走予定馬あり ${races.filter((r) => r.hasEntries).length}）/ 確認待ち ${Object.values(core.meta.probe || {}).filter((d) => d === date).length}件`);
   return out.join('\n');

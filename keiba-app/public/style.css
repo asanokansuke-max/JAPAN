@@ -924,3 +924,26 @@ a.feature, a.race-item, .back-pill, .race-step a { transition: transform .1s; }
 
 /* 管理: 出走予定馬の確認 */
 pre.probe { white-space: pre-wrap; word-break: break-all; font-size: 11px; line-height: 1.5; background: #f6f7f9; border-radius: 10px; padding: 10px; margin: 10px 0 8px; max-height: 360px; overflow: auto; }
+
+/* この先の大レース（別枠） */
+.ahead { margin: 0 0 16px; }
+.ahead-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; margin: 4px 4px 8px; }
+.ahead-h small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.ahead-list { display: grid; gap: 8px; }
+.ahead-card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; border-radius: 16px;
+  background: var(--card); box-shadow: var(--shadow); text-decoration: none; color: inherit; border: 1px solid var(--line); position: relative; overflow: hidden; }
+.ahead-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: #8fd3b0; }
+.ahead-card.g-G1::before { background: linear-gradient(180deg, #ffd23f, #ff9f1c); }
+.ahead-card.g-G2::before { background: #ff6b8b; }
+.ahead-card.g-G3::before { background: #4dabf7; }
+.ah-date { display: flex; flex-direction: column; align-items: center; line-height: 1.15; padding-left: 4px; }
+.ah-date b { font-size: 17px; font-weight: 800; }
+.ah-date span { font-size: 11px; color: var(--muted); }
+.ah-date i { font-style: normal; font-size: 10px; font-weight: 700; margin-top: 3px; padding: 1px 6px; border-radius: 99px; background: var(--soft); white-space: nowrap; }
+.g-G1 .ah-date i { background: #fff1bf; color: #7a4b00; }
+.ah-main { min-width: 0; }
+.ah-name { font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ah-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.ah-side { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; text-align: center; }
+.ah-side b { font-size: 16px; color: var(--text); }
+.ah-side.mine { color: #138a55; }

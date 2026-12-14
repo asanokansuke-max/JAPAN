@@ -3,7 +3,7 @@ import { todayJst } from '../src/time.js';
 import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
 import { judgePrediction, ranking } from '../src/stats.js';
 import { makeDemoData } from '../src/demo-data.js';
-import { summarizeRace, summarizeDates } from '../src/summary.js';
+import { summarizeRace, summarizeDates, buildHome } from '../src/summary.js';
 
 let n = 0;
 const newId = () => `p${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -38,14 +38,10 @@ function routeApi(method, path, body) {
     return { data: { dates: summarizeDates(Object.values(db.races)) } };
   }
   if (p === '/api/home') {
-    const dates = summarizeDates(Object.values(db.races));
-    const today = todayJst();
-    const date = url.searchParams.get('date') || dates.find((d) => d.date >= today)?.date || today;
-    const races = Object.values(db.races).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
+    return { data: buildHome(Object.values(db.races), url.searchParams.get('date'), todayJst(), (r) => {
       const preds = Object.values(db.predictions).filter((x) => x.raceId === r.id);
       return summarizeRace(r, preds, me.id, db.comments.filter((c) => c.raceId === r.id).length);
-    });
-    return { data: { dates, date, races } };
+    }) };
   }
   if (p === '/api/races') {
     const date = url.searchParams.get('date');

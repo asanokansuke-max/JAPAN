@@ -116,6 +116,18 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
     }
   });
 
+  // 2週間先の大レース（登録馬だけ出ている。トップの「この先の大レース」に出る）
+  [[12, '2026', 'ゆく年ステークス', 7], [13, '2026', 'グランプリ記念', 8]].forEach(([plus, , name, day]) => {
+    const date = addDays(today, plus);
+    const id = `${date.slice(0, 4)}0605${String(day).padStart(2, '0')}11`;
+    const entries = makeEntries(18).map(({ strength, ...e }) => ({ ...e, waku: null, umaban: null, odds: null, ninki: null }));
+    db.races[id] = {
+      id, date, venue: '中山', venueCode: '06', raceNo: 11, kai: 5, day, name, grade: 'G1', startTime: '15:40',
+      postAt: postAtIso(date, '15:40'), course: plus === 12 ? '芝2000m' : '芝2500m', surface: '芝', distance: plus === 12 ? 2000 : 2500,
+      headcount: 18, entries, drawFixed: false, entriesUpdatedAt: nowIso,
+    };
+  });
+
   const users = ['たろう', 'はなこ', 'じろう'].map((name, i) => {
       const u = { id: newId(), name, isAdmin: i === 0, createdAt: nowIso };
       db.users[u.id] = u;

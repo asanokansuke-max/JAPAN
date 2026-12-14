@@ -93,3 +93,15 @@ test('guessRaceIds: 前の開催から次の土日の race_id を推測する', 
   assert.deepEqual(guessRaceIds(races, '2026-12-16'), [], '平日は推測しない');
   assert.equal(guessRaceIds(races, '2026-12-19').length, 24);
 });
+
+test('lookaheadIds: 同じ回の先の日の11Rを、3週間先まで並べる', async () => {
+  const { lookaheadIds } = await import('../src/sources/netkeiba.js');
+  const races = [{ id: '202606050401', date: '2026-12-13' }, { id: '202606050511', date: '2026-12-19' }, { id: '202601010101', date: '2026-10-01' }];
+  assert.deepEqual(lookaheadIds(races, '2026-12-15'), [
+    { id: '202606050611', date: '2026-12-20' },
+    { id: '202606050711', date: '2026-12-26' },
+    { id: '202606050811', date: '2026-12-27' },
+    { id: '202606050911', date: '2027-01-02' },
+    { id: '202606051011', date: '2027-01-03' },
+  ]);
+});
