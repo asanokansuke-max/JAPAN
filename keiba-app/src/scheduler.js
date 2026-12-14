@@ -36,6 +36,7 @@ export async function fetchShutuba(id) {
     for (const e of r.entries) {
       const old = cur.entries.find((x) => x.umaban === e.umaban);
       if (old && e.odds == null) { e.odds = old.odds; e.ninki = old.ninki; }
+      if (old?.past && old.name === e.name) e.past = old.past;
     }
   }
   if (r.entries && r.entries.length === 0) delete r.entries;
@@ -52,6 +53,22 @@ export async function fetchOdds(id) {
   }
   race.oddsUpdatedAt = new Date().toISOString();
   save();
+}
+
+// 近5走（全頭ぶんを1ページで取得）
+export async function fetchPast(id) {
+  const data = await source.past(id);
+  const race = getDb().races[id];
+  if (!race?.entries || !data) return 0;
+  let n = 0;
+  for (const e of race.entries) {
+    const x = data[e.umaban] && (!data[e.umaban].name || data[e.umaban].name === e.name)
+      ? data[e.umaban] : Object.values(data).find((v) => v.name === e.name);
+    if (x) { e.past = x.past; n++; }
+  }
+  race.pastUpdatedAt = new Date().toISOString();
+  save();
+  return n;
 }
 
 export async function fetchResult(id) {
@@ -87,6 +104,11 @@ export function planJobs(now = Date.now()) {
       if (!r.entries?.length || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
     }
 
+    // 近5走は出馬表が出てから（1週間以内のレース）1日1回
+    if (r.entries?.length && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {
+      jobs.push({ kind: 'past', id: r.id });
+    }
+
     const post = r.postAt ? new Date(r.postAt).getTime() : null;
     if (r.date === today && post && now < post && r.entries?.length && nowJstTime >= '07:30') {
       const interval = post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
@@ -99,7 +121,7 @@ export function planJobs(now = Date.now()) {
     }
   }
 
-  const prio = { result: 0, odds: 1, shutuba: 2, list: 3 };
+  const prio = { result: 0, odds: 1, shutuba: 2, past: 3, list: 4 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -111,6 +133,8 @@ export async function runJob(job) {
     if (n) addFetchLog('info', `${job.date} のレース一覧 ${n}件`);
   } else if (job.kind === 'shutuba') {
     await fetchShutuba(job.id);
+  } else if (job.kind === 'past') {
+    await fetchPast(job.id);
   } else if (job.kind === 'odds') {
     await fetchOdds(job.id);
   } else if (job.kind === 'result') {
@@ -138,6 +162,7 @@ export async function tick() {
         const race = getDb().races[job.id];
         if (job.kind === 'shutuba' && race) race.entriesUpdatedAt = new Date().toISOString();
         if (job.kind === 'odds' && race) race.oddsUpdatedAt = new Date().toISOString();
+        if (job.kind === 'past' && race) race.pastUpdatedAt = new Date().toISOString();
       }
       await sleep(config.fetchDelayMs);
     }

@@ -227,9 +227,11 @@ app.post('/api/admin/fetch', auth, adminOnly, wrap(async (req, res) => {
   if (kind === 'shutuba') await scheduler.fetchShutuba(id);
   else if (kind === 'odds') await scheduler.fetchOdds(id);
   else if (kind === 'result') await scheduler.fetchResult(id);
+  else if (kind === 'past') await scheduler.fetchPast(id);
   else if (kind === 'all') {
     await scheduler.fetchShutuba(id);
     await scheduler.fetchOdds(id).catch(() => {});
+    await scheduler.fetchPast(id).catch(() => {});
     await scheduler.fetchResult(id).catch(() => {});
   } else throw new Error('kind が正しくありません');
   res.json({ ok: true, message: '取得しました' });

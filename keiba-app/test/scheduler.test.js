@@ -19,6 +19,7 @@ test('一覧→出馬表→オッズ→結果 の流れ', async () => {
     raceList: async (d) => { calls.push(['list', d]); return d === today ? nk.parseRaceList(fx('race_list.html'), d) : []; },
     shutuba: async (id) => { calls.push(['shutuba', id]); return nk.parseShutuba(fx('shutuba.html'), id); },
     odds: async (id) => { calls.push(['odds', id]); return nk.parseOdds(fx('odds.json')); },
+    past: async (id) => { calls.push(['past', id]); return nk.parsePast(fx('shutuba_past.html')); },
     result: async (id) => { calls.push(['result', id]); return nk.parseResult(fx('result.html')); },
   });
 
@@ -36,9 +37,15 @@ test('一覧→出馬表→オッズ→結果 の流れ', async () => {
 
   await scheduler.fetchOdds('202609050411');
   assert.equal(race.entries[1].odds, 5.1);
+  // 近5走は出馬表のあとに予定され、馬名で突き合わせる
+  assert.ok(scheduler.planJobs().some((j) => j.kind === 'past' && j.id === '202609050411'));
+  assert.equal(await scheduler.fetchPast('202609050411'), 2);
+  assert.equal(race.entries[0].past[0].race, 'デイリー杯2歳S');
+  assert.ok(!scheduler.planJobs().some((j) => j.kind === 'past' && j.id === '202609050411'));
   // 出馬表を取り直しても、空のオッズで上書きしない
   await scheduler.fetchShutuba('202609050411');
   assert.equal(db.races['202609050411'].entries[1].odds, 5.1);
+  assert.equal(db.races['202609050411'].entries[0].past.length, 2, '出馬表を取り直しても近5走は残る');
 
   // 発走時刻を過ぎたら結果を取りに行く
   db.races['202609050411'].postAt = new Date(Date.now() - 30 * 60 * 1000).toISOString();

@@ -325,6 +325,38 @@ async function renderRace(id, tab) {
   }
 }
 
+// 近走の着順を小さな札で（左が前走）
+function rankClass(p) {
+  if (p.rank == null) return 'fx';
+  return p.rank <= 3 ? `f${p.rank}` : p.rank <= 5 ? 'f4' : 'f9';
+}
+function formChips(past) {
+  if (!past?.length) return '<span class="form none">近走なし</span>';
+  return `<span class="form" aria-label="近走の着順 ${past.map((p) => p.rankText || '-').join('、')}">${past.slice(0, 5).map((p) => `<i class="${rankClass(p)}">${p.rank ?? esc((p.rankText || '-').slice(0, 1))}</i>`).join('')}</span>`;
+}
+function pastDate(d) {
+  const [y, m, day] = d.split('-');
+  return `${y === state.info.today.slice(0, 4) ? '' : `${y.slice(2)}/`}${Number(m)}/${Number(day)}`;
+}
+function pastPanel(past) {
+  if (!past?.length) return '<div class="hr-past"><p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p></div>';
+  return `<div class="hr-past">${past.map((p, i) => `
+    <div class="pr">
+      <span class="pr-rank ${rankClass(p)}"><b>${esc(p.rankText || '-')}</b>${p.rank ? '<small>着</small>' : ''}</span>
+      <div class="pr-body">
+        <div class="pr-l1"><span class="pr-when">${i === 0 ? '前走' : `${i + 1}走前`}</span><b class="one">${esc(p.race)}</b>${p.grade ? grade(p.grade) : ''}</div>
+        <div class="pr-meta">${[
+          `${pastDate(p.date)} ${esc(p.venue)}`, esc(p.course), p.baba && esc(p.baba),
+          `${p.headcount ?? '-'}頭${p.umaban ?? '-'}番`, p.ninki && `<b>${p.ninki}人気</b>`, esc(`${p.jockey}${p.weight ? ` ${p.weight}` : ''}`),
+        ].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</div>
+        <div class="pr-meta">${[
+          p.time && `<b>${esc(p.time)}</b>`, p.last3f && `上がり<b>${esc(p.last3f)}</b>`, p.passage && `通過 ${esc(p.passage)}`, p.bodyWeight && esc(p.bodyWeight),
+          p.winner && `${p.rank === 1 ? '2着' : '1着'} ${esc(p.winner)}${p.margin ? `（${esc(p.margin)}）` : ''}`,
+        ].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</div>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
 const MARK_CLASS = { '◎': 'm1', '○': 'm2', '▲': 'm3', '△': 'm4', '☆': 'm5', '✓': 'm6' };
 const mk = (m) => (m ? `<span class="mk ${MARK_CLASS[m] || ''}">${m}</span>` : '');
 
@@ -368,6 +400,8 @@ function paneCard(data, draft, locked) {
   const pane = document.getElementById('pane');
   const uniq = state.info.uniqueMarks;
 
+  // 近走を開いている馬（レースごと）
+  const openPast = (state.openPast ||= {})[race.id] ||= new Set();
   // 並び順（馬番順 / 人気順）
   const sortBy = state.entrySort || 'umaban';
   const list = [...entries].sort((a, b) => (sortBy === 'ninki'
@@ -381,16 +415,17 @@ function paneCard(data, draft, locked) {
     const sm = summaryMarks(markSummary[e.umaban]);
     const pop = e.ninki && e.ninki <= 3 ? `pop pop${e.ninki}` : 'pop';
     return `
-    <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[e.umaban] ? 'marked' : ''}">
+    <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[e.umaban] ? 'marked' : ''} ${openPast.has(e.umaban) ? 'open' : ''}" data-row="${e.umaban}" tabindex="0" role="button" aria-expanded="${openPast.has(e.umaban)}" aria-label="${esc(e.name)}の近走を${openPast.has(e.umaban) ? '閉じる' : '見る'}">
       <div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
         <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b><span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
-        <div class="hr-foot"><span class="bar"><i style="width:${support(e)}%"></i></span>${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
+        <div class="hr-foot">${formChips(e.past)}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
-      <div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span></div>
+      <div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>
       <button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button>
-    </div>`;
+    </div>
+    ${openPast.has(e.umaban) ? pastPanel(e.past) : ''}`;
   }).join('');
 
   pane.innerHTML = `
@@ -403,7 +438,7 @@ function paneCard(data, draft, locked) {
         </div>
       </div>
       <div class="hr-list">${rows}</div>
-      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。バーは単勝オッズから見た人気の強さです。</p>
+      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。</p>
     </div>` : ''}
     <div class="card">
       <h2>🎫 買い目</h2>
@@ -413,6 +448,19 @@ function paneCard(data, draft, locked) {
       ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<div class="save-bar"><span class="total" id="grand"></span><button class="btn primary big" id="save">予想を保存</button></div>'}
     </div>`;
 
+  pane.querySelectorAll('.hr[data-row]').forEach((row) => {
+    const toggle = (ev) => {
+      if (ev.target.closest('.mark-btn')) return;
+      const n = Number(row.dataset.row);
+      if (openPast.has(n)) openPast.delete(n); else openPast.add(n);
+      draft.comment = document.getElementById('comment')?.value ?? draft.comment;
+      const y = window.scrollY;
+      paneCard(data, draft, locked);
+      window.scrollTo(0, y);
+    };
+    row.addEventListener('click', toggle);
+    row.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === row) { ev.preventDefault(); toggle(ev); } });
+  });
   pane.querySelectorAll('[data-sort]').forEach((x) => {
     x.onclick = () => {
       draft.comment = document.getElementById('comment')?.value ?? draft.comment;
@@ -789,7 +837,7 @@ async function renderAdmin() {
       ${s.fetchEnabled ? '<p class="muted small">自動取得は有効です。通常は操作不要です。</p>' : '<div class="notice">自動取得は無効です（FETCH_ENABLED=0）。</div>'}
       <form id="f-list" class="row"><input type="date" name="date" value="${state.info.today}" style="width:auto"><button class="btn">この日のレース一覧を取得</button></form>
       <form id="f-race" class="row" style="margin-top:10px"><input name="raceId" placeholder="race_id（12桁）" style="width:180px" inputmode="numeric">
-        <select name="kind" style="width:auto"><option value="all">出馬表+オッズ+結果</option><option value="shutuba">出馬表</option><option value="odds">オッズ</option><option value="result">結果</option></select>
+        <select name="kind" style="width:auto"><option value="all">出馬表+オッズ+近5走+結果</option><option value="shutuba">出馬表</option><option value="odds">オッズ</option><option value="result">結果</option><option value="past">近5走</option></select>
         <button class="btn">取得</button></form>
     </div>
     <div class="card"><h2>次に取得する予定</h2>

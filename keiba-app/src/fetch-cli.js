@@ -15,10 +15,11 @@ try {
   } else if (cmd === 'race') {
     await scheduler.fetchShutuba(arg);
     await scheduler.fetchOdds(arg).catch((e) => console.log('オッズ:', e.message));
+    await scheduler.fetchPast(arg).catch((e) => console.log('近5走:', e.message));
     await scheduler.fetchResult(arg).catch((e) => console.log('結果:', e.message));
     const r = getDb().races[arg];
     console.log(`${r.venue}${r.raceNo}R ${r.name} ${r.course || ''} 出走 ${r.entries?.length || 0}頭 結果:${r.result?.confirmed ? '確定' : 'なし'}`);
-    for (const e of r.entries || []) console.log(`  ${e.waku} ${String(e.umaban).padStart(2)} ${e.name} ${e.jockey} ${e.odds ?? '-'}`);
+    for (const e of r.entries || []) console.log(`  ${e.waku} ${String(e.umaban).padStart(2)} ${e.name} ${e.jockey} ${e.odds ?? '-'}  近走 ${(e.past || []).map((p) => p.rankText || '-').join('-')}`);
   } else if (cmd === 'tick') {
     console.log('予定:', scheduler.planJobs().slice(0, 20));
     await scheduler.tick();

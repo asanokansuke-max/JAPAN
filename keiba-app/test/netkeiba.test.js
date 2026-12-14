@@ -62,3 +62,22 @@ test('結果と払戻', () => {
   assert.deepEqual(r.payouts.sanrentan[0], { combo: [4, 7, 1], pay: 12340, ninki: 35 });
   assert.deepEqual(r.payouts.sanrenpuku[0].combo, [1, 4, 7]);
 });
+
+test('近5走（馬柱）', async () => {
+  const { parsePast } = await import('../src/sources/netkeiba.js');
+  const r = parsePast(fx('shutuba_past.html'));
+  assert.deepEqual(Object.keys(r), ['1', '2']);
+  assert.equal(r[1].name, 'サンプルアロー');
+  assert.equal(r[1].past.length, 2, '休養と空欄は数えない');
+  assert.deepEqual(r[1].past[0], {
+    date: '2026-11-08', venue: '京都', race: 'デイリー杯2歳S', grade: 'G2', rank: 1, rankText: '1',
+    headcount: 12, umaban: 5, ninki: 1, jockey: 'ルメール', weight: 56, course: '芝1600', time: '1:33.8', baba: '良',
+    passage: '3-3', last3f: '33.9', bodyWeight: '476(+2)', winner: 'テストブレイブ', margin: '0.2',
+  });
+  assert.equal(r[1].past[1].baba, '稍重');
+  assert.equal(r[1].past[1].passage, '5-5-4-3');
+  assert.equal(r[2].past[1].rank, null);
+  assert.equal(r[2].past[1].rankText, '中止');
+  assert.equal(r[2].past[1].course, 'ダ1400');
+  assert.equal(r[2].past[1].baba, '不良');
+});

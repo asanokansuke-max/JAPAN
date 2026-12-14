@@ -19,6 +19,7 @@ export const urls = {
   shutuba: (id) => `${BASE}/race/shutuba.html?race_id=${id}`,
   odds: (id) => `${BASE}/api/api_get_jra_odds.html?race_id=${id}&type=1&action=update`,
   result: (id) => `${BASE}/race/result.html?race_id=${id}`,
+  past: (id) => `${BASE}/race/shutuba_past.html?race_id=${id}`,
   page: (id) => `${BASE}/race/shutuba.html?race_id=${id}`,
 };
 
@@ -229,6 +230,72 @@ export function parseResult(html) {
   return { order, payouts, confirmed: order.length > 0 && Object.keys(payouts).length > 0 };
 }
 
+// ---------- 近5走（馬柱） ----------
+const BABA = { 良: '良', 稍: '稍重', 稍重: '稍重', 重: '重', 不: '不良', 不良: '不良' };
+
+// 過去1走ぶんのセルを読む。クラス名に頼りすぎず、文字の並びから拾う
+export function parsePastCell($, td) {
+  const $td = $(td);
+  const part = (cls) => clean($td.find(cls).first().text());
+  const all = clean($td.text());
+  if (!all || /^(休養|-+)$/.test(all)) return null;
+  const d1 = part('.Data01') || all;
+  const date = (/(\d{4})[./](\d{1,2})[./](\d{1,2})/.exec(d1) || []);
+  if (!date[1]) return null;
+  const venue = (/\d{4}[./]\d{1,2}[./]\d{1,2}\s*([^\s\d]+)/.exec(d1) || [])[1] || '';
+  const numText = clean($td.find('.Data01 .Num, .Num').first().text());
+  const rankText = numText || (/(\d{1,2}|中止|除外|取消|失格)\s*$/.exec(d1) || [])[1] || '';
+  const d3 = part('.Data03') || all;
+  const d5 = part('.Data05') || all;
+  const d6 = part('.Data06') || all;
+  const d7 = part('.Data07');
+  const course = /(芝|ダ|障)\s*(\d{3,4})/.exec(d5);
+  const babaKey = (/(?:^|\s|\d)(良|稍重|稍|重|不良|不)(?:\s|$)/.exec(d5) || [])[1];
+  const raceEl = $td.find('.Data02').first();
+  return {
+    date: `${date[1]}-${date[2].padStart(2, '0')}-${date[3].padStart(2, '0')}`,
+    venue,
+    race: clean(raceEl.find('a').first().text() || raceEl.text()) || '',
+    grade: gradeFromClass(raceEl.find('[class*="Icon_GradeType"]').attr('class')) || '',
+    rank: /^\d+$/.test(rankText) ? Number(rankText) : null,
+    rankText,
+    headcount: toNum((/(\d+)頭/.exec(d3) || [])[1]),
+    umaban: toNum((/(\d+)番/.exec(d3) || [])[1]),
+    ninki: toNum((/(\d+)人/.exec(d3) || [])[1]),
+    jockey: (/\d+人\s+(\S+)/.exec(d3) || [])[1] || '',
+    weight: toNum((/(\d{2}(?:\.\d)?)\s*$/.exec(d3) || [])[1]),
+    course: course ? `${course[1]}${course[2]}` : '',
+    time: (/(\d:\d{2}\.\d)/.exec(d5) || [])[1] || '',
+    baba: babaKey ? BABA[babaKey] : '',
+    passage: (/(\d{1,2}(?:-\d{1,2})+)/.exec(d6) || [])[1] || '',
+    last3f: (/\((\d{2}\.\d)\)/.exec(d6) || [])[1] || '',
+    bodyWeight: (/(\d{3}\([+-]?\d+\))/.exec(d6) || [])[1] || '',
+    winner: d7 ? d7.replace(/\s*\([^)]*\)\s*$/, '') : '',
+    margin: d7 ? (/\(([^)]*)\)\s*$/.exec(d7) || [])[1] || '' : '',
+  };
+}
+
+export function parsePast(html) {
+  const $ = cheerio.load(html);
+  const out = {};
+  $('tr.HorseList').each((_, tr) => {
+    const $tr = $(tr);
+    const tds = $tr.find('td');
+    const umabanTd = tds.filter((_, td) => /Umaban/.test($(td).attr('class') || '')).first();
+    let umaban = toNum(clean(umabanTd.text()));
+    if (!umaban) {
+      // 枠・馬番の順に数字だけのセルが並ぶ
+      const nums = tds.slice(0, 3).map((_, td) => clean($(td).text())).get().filter((t) => /^\d{1,2}$/.test(t));
+      umaban = toNum(nums[1] ?? nums[0]);
+    }
+    if (!umaban) return;
+    const name = clean($tr.find('.Horse02 a, .Horse02, a[href*="/horse/"]').first().text());
+    const runs = $tr.find('td.Past, td.Rest, td[class*="Past"]').map((_, td) => parsePastCell($, td)).get().filter(Boolean).slice(0, 5);
+    out[umaban] = { name, past: runs };
+  });
+  return out;
+}
+
 // ---------- 取得 ----------
 function decode(buf, contentType = '') {
   let charset = (/charset=([\w-]+)/i.exec(contentType) || [])[1];
@@ -262,6 +329,9 @@ export const source = {
   },
   async odds(id) {
     return parseOdds(await fetchText(urls.odds(id)));
+  },
+  async past(id) {
+    return parsePast(await fetchText(urls.past(id)));
   },
   async result(id) {
     return parseResult(await fetchText(urls.result(id)));

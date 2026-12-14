@@ -31,7 +31,36 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
     }
     const ranked = [...entries].sort((a, b) => b.strength - a.strength);
     ranked.forEach((e, i) => { e.ninki = i + 1; e.odds = Math.round((1.8 + i * i * 0.9 + rnd() * 2) * 10) / 10; });
+    for (const e of entries) e.past = makePast(e, entries);
     return entries;
+  }
+
+  // 近5走（架空）。強い馬ほど上位に来やすい
+  const PAST_RACES = ['3歳以上1勝クラス', '3歳以上2勝クラス', '2歳未勝利', 'ハヤブサ特別', 'ツバキ賞', 'アオバステークス', 'ミドリノカップ', 'ヨゾラ賞'];
+  const PAST_VENUES = ['東京', '中山', '京都', '阪神', '中京', '新潟', '福島', '小倉'];
+  function makePast(e, field) {
+    const runs = [];
+    let d = addDays(today, -(10 + Math.floor(rnd() * 20)));
+    const count = 2 + Math.floor(rnd() * 4);
+    for (let k = 0; k < count; k++) {
+      const head = 10 + Math.floor(rnd() * 9);
+      const rank = Math.max(1, Math.min(head, Math.round(1 + (1 - e.strength) * head * 0.8 + (rnd() - 0.5) * 6)));
+      const ninki = Math.max(1, Math.min(head, Math.round(rank + (rnd() - 0.5) * 6)));
+      const dist = pick([1200, 1400, 1600, 1800, 2000, 2200]);
+      const sec = dist / 1000 * 60 + (dist / 1000) * 0.5 + rnd() * 2;
+      const other = pick(field.filter((x) => x !== e)).name;
+      runs.push({
+        date: d, venue: pick(PAST_VENUES), race: pick(PAST_RACES), grade: rnd() < 0.08 ? 'G3' : '',
+        rank, rankText: String(rank), headcount: head, umaban: 1 + Math.floor(rnd() * head), ninki,
+        jockey: rnd() < 0.7 ? e.jockey : pick(JOCKEYS), weight: e.weight, course: `${pick(['芝', '芝', 'ダ'])}${dist}`,
+        time: `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`, baba: pick(['良', '良', '良', '稍重', '重']),
+        passage: Array.from({ length: dist >= 1800 ? 4 : 2 }, () => 1 + Math.floor(rnd() * head)).join('-'),
+        last3f: (33.5 + rnd() * 3).toFixed(1), bodyWeight: e.bodyWeight.replace(/\(.*/, `(${pick(['+2', '-2', '0', '+4', '-6'])})`),
+        winner: rank === 1 ? other : other, margin: rank === 1 ? `-${(rnd() * 0.5).toFixed(1)}` : (rnd() * 1.5 + 0.1).toFixed(1),
+      });
+      d = addDays(d, -(21 + Math.floor(rnd() * 50)));
+    }
+    return runs;
   }
 
   function makeResult(entries) {
