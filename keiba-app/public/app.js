@@ -35,11 +35,44 @@ async function api(path, opts = {}) {
   return data;
 }
 
+const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理' };
+
 function setNav(name) {
-  document.getElementById('nav').hidden = !state.me;
-  document.getElementById('nav-admin').hidden = !state.me?.isAdmin;
+  const me = state.me;
+  document.getElementById('menu-btn').hidden = !me;
+  document.getElementById('nav-admin').hidden = !me?.isAdmin;
+  document.getElementById('page-title').textContent = PAGE_TITLE[name] || '';
+  if (me) {
+    const initial = (me.name || '?').slice(0, 1);
+    document.getElementById('me-initial').textContent = initial;
+    document.getElementById('me-big').textContent = initial;
+    document.getElementById('me-name').textContent = me.name;
+    document.getElementById('me-role').textContent = me.isAdmin ? '管理者' : 'メンバー';
+  }
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
+  closeMenu();
 }
+
+// ---------- メニュー ----------
+const drawer = document.getElementById('drawer');
+const menuBtn = document.getElementById('menu-btn');
+function openMenu() {
+  drawer.hidden = false;
+  requestAnimationFrame(() => drawer.classList.add('open'));
+  menuBtn.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('lock');
+  drawer.querySelector('.drawer-panel a, .drawer-panel button')?.focus({ preventScroll: true });
+}
+function closeMenu() {
+  if (drawer.hidden) return;
+  drawer.classList.remove('open');
+  menuBtn.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('lock');
+  setTimeout(() => { if (!drawer.classList.contains('open')) drawer.hidden = true; }, 200);
+}
+menuBtn.onclick = openMenu;
+drawer.addEventListener('click', (ev) => { if (ev.target.closest('[data-close], a[data-nav]')) closeMenu(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMenu(); });
 
 document.getElementById('logout').onclick = async () => {
   await api('/api/logout', { method: 'POST' });
@@ -200,6 +233,7 @@ async function renderRace(id, tab) {
   setNav('home');
   const data = await api(`/api/races/${id}`);
   const { race, started } = data;
+  document.getElementById('page-title').textContent = `${race.venue}${race.raceNo}R`;
   const mine = data.predictions.find((p) => p.user.id === state.me.id);
   const draft = {
     marks: { ...(mine?.marks || {}) },
