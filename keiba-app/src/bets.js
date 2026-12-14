@@ -128,3 +128,36 @@ export function ticketLabel(t) {
   if (t.cols.every((c) => c.length === 1)) return `${def.label} ${t.cols.map((c) => c[0]).join(def.ordered ? '→' : '-')}`;
   return `${def.label} フォーメーション ${t.cols.map(fmt).join(' / ')}`;
 }
+
+// ---------- 枠順確定前の出走予定馬 ----------
+// 枠順が決まるまでは馬番が無いので、印は馬ごとの鍵（h:馬ID または n:馬名）で持つ。
+// 枠順が決まったら migrateMarks で馬番に付け替える。
+
+/** 印を付けるときの鍵（馬番があれば馬番、なければ馬ID・馬名） */
+export function entryKey(e) {
+  if (e.umaban != null) return String(e.umaban);
+  return e.horseId ? `h:${e.horseId}` : `n:${e.name}`;
+}
+
+/** 全頭の馬番が決まっているか */
+export function isDrawFixed(entries) {
+  return !!entries?.length && entries.every((e) => e.umaban != null);
+}
+
+/** 枠順確定前の鍵で付けた印を、今の出馬表の鍵に付け替える */
+export function migrateMarks(marks, entries = []) {
+  const fixed = isDrawFixed(entries);
+  const out = {};
+  for (const [k, m] of Object.entries(marks || {})) {
+    if (/^\d+$/.test(k)) { out[k] = m; continue; }
+    const id = k.slice(2);
+    const e = k.startsWith('h:') ? entries.find((x) => x.horseId === id) : entries.find((x) => x.name === id);
+    if (e) {
+      const key = entryKey(e);
+      if (!(key in out)) out[key] = m;
+    } else if (!fixed) {
+      out[k] = m; // まだ出馬表に無いだけかもしれないので残す
+    }
+  }
+  return out;
+}

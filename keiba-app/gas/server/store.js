@@ -155,6 +155,7 @@ export function upsertLite(core, r) {
 export function deriveFromEntries(lite, entries) {
   if (!entries?.length) return;
   lite.hasEntries = true;
+  lite.drawFixed = entries.every((e) => e.umaban != null);
   lite.headcount = entries.filter((e) => !e.scratched).length || entries.length;
   lite.favorite = entries.find((e) => e.ninki === 1)?.name || lite.favorite || null;
 }

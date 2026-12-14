@@ -1,4 +1,4 @@
-import { expandTicket, ticketLabel, BET_TYPES } from '/lib/bets.js';
+import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed } from '/lib/bets.js';
 
 const $app = document.getElementById('app');
 const state = { me: null, info: null, venue: null };
@@ -23,9 +23,50 @@ function toast(msg) {
   toast.timer = setTimeout(() => t.classList.remove('show'), 2500);
 }
 
+// ---------- 通信中の表示 ----------
+// どの通信でも、少し時間がかかったら画面の上に細いバーを流す。
+let inflight = 0;
+let barTimer = null;
+function progress(delta) {
+  inflight = Math.max(0, inflight + delta);
+  const bar = document.getElementById('progress');
+  if (!bar) return;
+  clearTimeout(barTimer);
+  if (inflight > 0) barTimer = setTimeout(() => bar.classList.add('on'), 120);
+  else bar.classList.remove('on');
+}
+
+/** ボタンを押したら、終わるまでぐるぐるを出して二度押しを防ぐ */
+async function withBusy(btn, fn) {
+  if (btn) { btn.disabled = true; btn.classList.add('loading'); }
+  try { return await fn(); } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('loading'); }
+  }
+}
+
+/** 保存などの間、画面の下に「◯◯中…」の吹き出しを出し、終わったら結果を出す */
+async function withPopup(message, fn, done) {
+  const pop = document.getElementById('busy-pop');
+  pop.querySelector('span').textContent = message;
+  pop.classList.add('show');
+  try {
+    const r = await fn();
+    pop.classList.remove('show');
+    if (done) toast(`✓ ${done}`);
+    return r;
+  } catch (e) {
+    pop.classList.remove('show');
+    throw e;
+  }
+}
+
 async function api(path, opts = {}) {
   let status;
   let data;
+  const method = opts.method || 'GET';
+  if (method !== 'GET') cache.clear(); // 書き込んだら、覚えている表示用データは捨てる
+  if (!opts.quiet) progress(1);
+  try {
   if (window.KB_API) {
     // GAS 版: google.script.run 経由（gas/client/transport.js）
     ({ status, data } = await window.KB_API(opts.method || 'GET', path, opts.body));
@@ -38,10 +79,53 @@ async function api(path, opts = {}) {
     status = res.status;
     data = await res.json().catch(() => ({}));
   }
+  } finally {
+    if (!opts.quiet) progress(-1);
+  }
   data ||= {};
   if (status === 401 && !path.startsWith('/api/login')) { nav.go('#/login', { replace: true }); throw new Error(data.error); }
   if (status >= 400) { const e = new Error(data.error || `エラー (${status})`); e.data = data; throw e; }
   return data;
+}
+
+// ---------- 表示用データの覚え書き ----------
+// 一度見た画面は覚えておいてすぐ出し、裏で新しいデータを取り直して、変わっていたら描き直す。
+const cache = new Map();
+let routeSeq = 0;
+const FRESH_MS = 4000;
+
+async function load(path) {
+  const hit = cache.get(path);
+  if (hit?.promise) {
+    try { return await hit.promise; } catch (e) { cache.delete(path); }
+  } else if (hit) {
+    if (Date.now() - hit.at > FRESH_MS) {
+      const seq = routeSeq;
+      api(path, { quiet: true }).then((d) => {
+        cache.set(path, { data: d, at: Date.now() });
+        if (seq === routeSeq && !state.dirty && JSON.stringify(d) !== JSON.stringify(hit.data)) {
+          const y = window.scrollY;
+          route().then(() => window.scrollTo(0, y));
+        }
+      }).catch(() => {});
+    }
+    return hit.data;
+  }
+  const d = await api(path);
+  cache.set(path, { data: d, at: Date.now() });
+  return d;
+}
+
+/** よく開く画面のデータを先に取っておく（裏で静かに） */
+function prefetch(paths, delay = 400) {
+  setTimeout(() => {
+    for (const p of paths) {
+      if (cache.has(p)) continue;
+      const promise = api(p, { quiet: true }).then((d) => { cache.set(p, { data: d, at: Date.now() }); return d; });
+      promise.catch(() => cache.delete(p));
+      cache.set(p, { promise });
+    }
+  }, delay);
 }
 
 const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理' };
@@ -89,22 +173,46 @@ document.getElementById('logout').onclick = async () => {
 };
 
 // ---------- ルーター ----------
+// 読み込みに少しかかるときは、画面の形だけ先に出す（押したことがすぐ分かるように）
+function skeleton(kind) {
+  const line = (w, h = 14) => `<span class="sk" style="width:${w};height:${h}px"></span>`;
+  const card = (inner, cls = '') => `<div class="card sk-card ${cls}">${inner}</div>`;
+  if (kind === 'race') {
+    return `<div class="sk-row">${line('42%', 36)}${line('26%', 36)}</div>
+      ${card(`${line('18%', 24)}${line('40%', 14)}${line('70%', 30)}${line('85%', 26)}`, 'sk-hero')}
+      ${card(`<div class="sk-row">${line('22%', 44)}${line('22%', 44)}${line('22%', 44)}${line('22%', 44)}</div>`)}
+      ${card(Array.from({ length: 5 }, () => `<div class="sk-row">${line('40px', 40)}${line('60%', 40)}${line('40px', 40)}</div>`).join(''))}`;
+  }
+  return `${card(`<div class="sk-row">${line('30%', 48)}${line('30%', 48)}${line('30%', 48)}</div>`)}
+    ${card(`${line('20%', 24)}${line('65%', 32)}${line('80%', 16)}`, 'sk-hero')}
+    ${card(`${line('50%', 22)}`)}${card(`${line('50%', 22)}`)}`;
+}
+
 async function route() {
   const hash = nav.get().slice(1) || '/';
   const parts = hash.split('/').filter(Boolean);
+  const seq = ++routeSeq;
+  state.dirty = false;
+  const skTimer = setTimeout(() => {
+    if (seq === routeSeq && state.me) $app.innerHTML = skeleton(parts[0] === 'r' ? 'race' : 'home');
+  }, 150);
   try {
     if (!state.info) {
+      // 最初の1回: ログイン確認と同時に、トップのデータも取りに行く（往復を1回減らす）
+      if (!parts.length) prefetch(['/api/home'], 0);
       state.info = await api('/api/me');
       state.me = state.info.user;
     }
     if (!state.me && parts[0] !== 'login') { nav.go('#/login', { replace: true }); return; }
     if (parts[0] === 'login') return renderLogin();
-    if (parts[0] === 'r') return renderRace(parts[1], parts[2]);
-    if (parts[0] === 'rank') return renderRanking(parts[1]);
-    if (parts[0] === 'admin') return renderAdmin();
-    return renderHome(parts[0] === 'd' ? parts[1] : null);
+    if (parts[0] === 'r') return await renderRace(parts[1], parts[2]);
+    if (parts[0] === 'rank') return await renderRanking(parts[1]);
+    if (parts[0] === 'admin') return await renderAdmin();
+    return await renderHome(parts[0] === 'd' ? parts[1] : null);
   } catch (e) {
-    if (e.message) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
+    if (e.message && seq === routeSeq) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
+  } finally {
+    clearTimeout(skTimer);
   }
 }
 
@@ -124,6 +232,14 @@ const nav = (() => {
   }
   return {
     get: () => cur,
+    /** 画面は描き直さず、今いる場所だけ書き換える（タブの切り替えなど） */
+    set(hash) {
+      cur = hash;
+      try {
+        if (gh) gh.replace(null, null, hash.slice(1));
+        else history.replaceState(null, '', hash);
+      } catch (e) { /* 履歴に積めなくても動かす */ }
+    },
     go(hash, { replace = false } = {}) {
       if (hash === cur) { show(); return; }
       cur = hash;
@@ -177,7 +293,7 @@ function renderLogin() {
     ev.preventDefault();
     const f = new FormData(ev.target);
     try {
-      const r = await api('/api/login', { method: 'POST', body: Object.fromEntries(f) });
+      const r = await withBusy(ev.target.querySelector('button'), () => api('/api/login', { method: 'POST', body: Object.fromEntries(f) }));
       state.me = r.user;
       state.info.user = r.user;
       nav.go('#/');
@@ -217,12 +333,12 @@ const rememberVenues = () => { try { sessionStorage.setItem('openVenues', JSON.s
 
 async function renderHome(date) {
   setNav('home');
-  const { dates } = await api('/api/dates');
+  const seq = routeSeq;
+  const home = await load(`/api/home${date ? `?date=${date}` : ''}`);
+  if (seq !== routeSeq) return; // 読み込み中に別の画面へ移った
+  const { dates, races } = home;
+  date = home.date;
   const today = state.info.today;
-  if (!date) {
-    date = dates.find((d) => d.date >= today)?.date || dates.at(-1)?.date || today;
-  }
-  const { races } = await api(`/api/races?date=${date}`);
   const venues = [...new Set(races.map((r) => r.venue))];
   const graded = races.filter((r) => gradeRank(r.grade) <= 3).sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || a.raceNo - b.raceNo);
 
@@ -253,6 +369,8 @@ async function renderHome(date) {
   $app.querySelectorAll('details.venue').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) openVenues.add(d.dataset.key); else openVenues.delete(d.dataset.key); rememberVenues(); });
   });
+  // 重賞は開く人が多いので、先にデータを取っておく
+  prefetch(graded.slice(0, 3).map((r) => `/api/races/${r.id}`));
 }
 
 // 開催日のタイル（画面幅に収まる数だけ並べ、前後は矢印で移動）
@@ -323,9 +441,11 @@ const tabBtn = (key, label, icon, count) => `<button data-tab="${key}">
 
 async function renderRace(id, tab) {
   setNav('home');
-  const data = await api(`/api/races/${id}`);
+  const seq = routeSeq;
+  const data = await load(`/api/races/${id}`);
   // 同じ日・同じ競馬場の前後のレース
-  const { races: sameDay } = await api(`/api/races?date=${data.race.date}`);
+  const sameDay = data.sameDay || (await load(`/api/races?date=${data.race.date}`)).races;
+  if (seq !== routeSeq) return; // 読み込み中に別の画面へ移った
   const sameVenue = sameDay.filter((r) => r.venue === data.race.venue).sort((a, b) => a.raceNo - b.raceNo);
   const pos = sameVenue.findIndex((r) => r.id === id);
   const prevRace = sameVenue[pos - 1];
@@ -362,6 +482,7 @@ async function renderRace(id, tab) {
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
       ${status}
+      ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}
       ${race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
     </div>
     <div class="tabs" id="tabs" style="--n:${race.result?.order?.length ? 4 : 3}">
@@ -382,10 +503,13 @@ async function renderRace(id, tab) {
     if (!panes[t]) t = 'card';
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     panes[t]();
-    history.replaceState(null, '', `#/r/${id}/${t}`);
+    nav.set(`#/r/${id}/${t}`);
   };
   document.getElementById('tabs').onclick = (ev) => { const t = ev.target.closest('[data-tab]')?.dataset.tab; if (t) show(t); };
   show(tab);
+
+  // 前後のレースへすぐ移れるように、先にデータを取っておく
+  prefetch([nextRace, prevRace].filter(Boolean).map((r) => `/api/races/${r.id}`));
 
   if (!entries.length && tab === 'card') {
     document.getElementById('pane').insertAdjacentHTML('afterbegin', '<div class="notice">出馬表がまだ取得されていません。出走馬が決まると自動で表示されます。</div>');
@@ -486,39 +610,42 @@ function paneCard(data, draft, locked) {
   const openPast = (state.openPast ||= {})[race.id] ||= new Set();
   // 並び順（馬番順 / 人気順）
   const sortBy = state.entrySort || 'umaban';
+  const fixed = isDrawFixed(entries);
   const list = [...entries].sort((a, b) => (sortBy === 'ninki'
     ? (a.scratched - b.scratched) || (a.ninki || 99) - (b.ninki || 99)
-    : a.umaban - b.umaban));
+    : (a.umaban ?? 99) - (b.umaban ?? 99)));
   // 人気の強さ（単勝オッズの逆数を1番人気=100%として）
   const best = Math.max(...entries.filter((e) => e.odds > 0).map((e) => 1 / e.odds), 0);
   const support = (e) => (e.odds > 0 && best ? Math.max(4, Math.round((100 / e.odds) / (100 * best) * 100)) : 0);
 
   const rows = list.map((e) => {
-    const sm = summaryMarks(markSummary[e.umaban]);
+    const k = entryKey(e);
+    const sm = summaryMarks(markSummary[k]);
     const pop = e.ninki && e.ninki <= 3 ? `pop pop${e.ninki}` : 'pop';
     return `
-    <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[e.umaban] ? 'marked' : ''} ${openPast.has(e.umaban) ? 'open' : ''}" data-row="${e.umaban}" tabindex="0" role="button" aria-expanded="${openPast.has(e.umaban)}" aria-label="${esc(e.name)}の近走を${openPast.has(e.umaban) ? '閉じる' : '見る'}">
-      <div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>
+    <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[k] ? 'marked' : ''} ${openPast.has(k) ? 'open' : ''}" data-row="${esc(k)}" tabindex="0" role="button" aria-expanded="${openPast.has(k)}" aria-label="${esc(e.name)}の近走を${openPast.has(k) ? '閉じる' : '見る'}">
+      ${e.umaban != null ? `<div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>` : '<div class="hr-num w0 tbd"><span class="hr-waku">枠順</span><b>未定</b></div>'}
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
         <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b><span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
         <div class="hr-foot">${formChips(e.past)}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
-      <div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>
-      <button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button>
+      ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
+      <button class="mark-btn ${MARK_CLASS[draft.marks[k]] || ''}" data-key="${esc(k)}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${esc(e.name)}の印">${draft.marks[k] || ''}</button>
     </div>
-    ${openPast.has(e.umaban) ? pastPanel(e.past, e) : ''}`;
+    ${openPast.has(k) ? pastPanel(e.past, e) : ''}`;
   }).join('');
 
   pane.innerHTML = `
-    ${entries.length ? `<div class="card entry-card">
+    ${entries.length ? `<div class="card entry-card ${fixed ? '' : 'predraw'}">
       <div class="entry-head">
-        <div><b>出走 ${entries.filter((e) => !e.scratched).length}頭</b><span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
+        <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b><span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
         <div class="seg" role="group" aria-label="並び順">
           <button data-sort="umaban" class="${sortBy === 'umaban' ? 'on' : ''}">馬番順</button>
           <button data-sort="ninki" class="${sortBy === 'ninki' ? 'on' : ''}">人気順</button>
         </div>
       </div>
+      ${fixed ? '' : '<div class="predraw-note"><b>枠順が決まる前の出走予定馬です</b>印はもう付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後に作れます。</div>'}
       <div class="hr-list">${rows}</div>
       <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。</p>
     </div>` : ''}
@@ -533,7 +660,7 @@ function paneCard(data, draft, locked) {
   pane.querySelectorAll('.hr[data-row]').forEach((row) => {
     const toggle = (ev) => {
       if (ev.target.closest('.mark-btn')) return;
-      const n = Number(row.dataset.row);
+      const n = row.dataset.row;
       if (openPast.has(n)) openPast.delete(n); else openPast.add(n);
       draft.comment = document.getElementById('comment')?.value ?? draft.comment;
       const y = window.scrollY;
@@ -552,7 +679,8 @@ function paneCard(data, draft, locked) {
   });
   pane.querySelectorAll('.mark-btn').forEach((btn) => {
     btn.onclick = () => {
-      const n = btn.dataset.umaban;
+      const n = btn.dataset.key;
+      state.dirty = true;
       let i = MARK_ORDER.indexOf(draft.marks[n]);
       // 次の印へ（◎○▲が他の馬で使われていたら飛ばす）
       for (;;) {
@@ -578,7 +706,7 @@ function paneCard(data, draft, locked) {
         <span class="t-side"><span class="num">${pts}点×${t.amount}円</span></span>
         ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}</li>`;
     }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
-    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
+    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { state.dirty = true; draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     const g = document.getElementById('grand');
     if (g) g.innerHTML = `合計 <b>${yen(total)}</b>`;
@@ -588,25 +716,25 @@ function paneCard(data, draft, locked) {
   function renderBuilder() {
     const el = document.getElementById('builder');
     if (!el) return;
-    el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${entries.length ? '' : 'disabled'}>＋ 買い目を追加</button>`;
-    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（保存を忘れずに）'); });
+    el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${fixed ? '' : 'disabled'}>＋ 買い目を追加</button>
+      ${entries.length && !fixed ? '<p class="muted small center">買い目は枠順が決まってから作れます</p>' : ''}`;
+    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { state.dirty = true; draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（保存を忘れずに）'); });
   }
 
   renderTickets();
   renderBuilder();
+  document.getElementById('comment')?.addEventListener('input', () => { state.dirty = true; });
   const save = document.getElementById('save');
   if (save) {
     save.onclick = async () => {
       draft.comment = document.getElementById('comment').value;
-      save.disabled = true;
+      const seq = routeSeq;
       try {
-        await api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft });
-        toast('予想を保存しました');
-        renderRace(race.id, 'all');
+        await withBusy(save, () => withPopup('予想を保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), '予想を保存しました'));
+        state.dirty = false;
+        if (seq === routeSeq) nav.go(`#/r/${race.id}/all`);
       } catch (e) {
         toast(e.message);
-      } finally {
-        save.disabled = false;
       }
     };
   }
@@ -819,10 +947,10 @@ const avatarColor = (id = '') => AVATAR_COLORS[[...id].reduce((a, c) => a + c.ch
 
 function paneAll(data) {
   const { race } = data;
-  const entryOf = (n) => race.entries?.find((e) => e.umaban === Number(n));
+  const entryOf = (n) => race.entries?.find((e) => entryKey(e) === String(n));
   const rankOf = (n) => race.result?.order?.find((o) => o.umaban === Number(n))?.rank;
   const rankChip = (n) => { const r = rankOf(n); return r ? `<em class="rank r${Math.min(r, 4)}">${r}着</em>` : ''; };
-  const uma = (n) => `<span class="uma w${entryOf(n)?.waku ?? ''}">${n}</span>`;
+  const uma = (n) => { const e = entryOf(n); return e?.umaban != null ? `<span class="uma w${e.waku ?? ''}">${e.umaban}</span>` : '<span class="uma w0 tbd">未</span>'; };
   const pane = document.getElementById('pane');
   const settled = data.predictions.some((p) => p.settled);
   const preds = [...data.predictions].sort((a, b) => (settled ? (b.ret - b.invest) - (a.ret - a.invest) : 0)
@@ -833,7 +961,7 @@ function paneAll(data) {
   const score = {};
   for (const p of data.predictions) {
     for (const [n, m] of Object.entries(p.marks || {})) {
-      score[n] ||= { n: Number(n), pt: 0, marks: [] };
+      score[n] ||= { n, pt: 0, marks: [] };
       score[n].pt += MARK_POINT[m] || 0;
       score[n].marks.push({ m, who: p.user?.name || '' });
     }
@@ -983,9 +1111,10 @@ function paneTalk(data) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     if (!ta.value.trim()) return;
-    send.disabled = true;
+    const seq = routeSeq;
     try {
-      await api(`/api/races/${race.id}/comments`, { method: 'POST', body: { text: (tag ? `【${tag}】` : '') + ta.value.trim() } });
+      await withBusy(send, () => api(`/api/races/${race.id}/comments`, { method: 'POST', body: { text: (tag ? `【${tag}】` : '') + ta.value.trim() } }));
+      if (seq !== routeSeq) return; // 送っている間に別の画面へ移った
       await renderRace(race.id, 'talk');
       const last = document.querySelector('.tk-list li:last-child');
       last?.scrollIntoView({ block: 'center' });
@@ -1000,8 +1129,11 @@ function paneTalk(data) {
   pane.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('このコメントを削除しますか？')) return;
-      await api(`/api/comments/${b.dataset.del}`, { method: 'DELETE' });
-      renderRace(race.id, 'talk');
+      const seq = routeSeq;
+      try {
+        await withPopup('削除しています…', () => api(`/api/comments/${b.dataset.del}`, { method: 'DELETE' }), '削除しました');
+        if (seq === routeSeq) renderRace(race.id, 'talk');
+      } catch (e) { toast(e.message); }
     };
   });
 }
@@ -1019,7 +1151,9 @@ async function renderRanking(period = 'all') {
   const today = state.info.today;
   const month = today.slice(0, 7);
   const year = today.slice(0, 4);
-  const { rows } = await api(`/api/ranking?period=${encodeURIComponent(period)}`);
+  const seq = routeSeq;
+  const { rows } = await load(`/api/ranking?period=${encodeURIComponent(period)}`);
+  if (seq !== routeSeq) return;
   const opts = [['all', '通算'], [year, `${year}年`], [month, `${Number(month.slice(5))}月`]];
   const sortKey = RANK_SORTS.some((x) => x[0] === state.rankSort) ? state.rankSort : 'recovery';
   const [, sortLabel, sortVal, sortFmt] = RANK_SORTS.find((x) => x[0] === sortKey);
@@ -1082,7 +1216,9 @@ async function renderRanking(period = 'all') {
 async function renderAdmin() {
   setNav('admin');
   if (!state.me.isAdmin) { $app.innerHTML = '<div class="card">管理者だけが使えます。</div>'; return; }
+  const seq = routeSeq;
   const s = await api('/api/admin/status');
+  if (seq !== routeSeq) return;
   $app.innerHTML = `
     <div class="card"><h2>手動で取得</h2>
       ${s.fetchEnabled ? '<p class="muted small">自動取得は有効です。通常は操作不要です。</p>' : '<div class="notice">自動取得は無効です（FETCH_ENABLED=0）。</div>'}
@@ -1099,11 +1235,16 @@ async function renderAdmin() {
       <ul class="comments">${s.users.map((u) => `<li class="row"><b>${esc(u.name)}</b>${u.isAdmin ? '<span class="badge">管理者</span>' : ''}<span class="spacer"></span>
         <button class="btn small" data-reset="${u.id}" data-name="${esc(u.name)}">暗証番号を再設定</button></li>`).join('')}</ul></div>`;
 
-  const run = async (body) => {
-    try { toast((await api('/api/admin/fetch', { method: 'POST', body })).message); renderAdmin(); } catch (e) { toast(e.message); }
+  const run = async (body, btn) => {
+    const seq = routeSeq;
+    try {
+      const r = await withBusy(btn, () => withPopup('netkeiba から取得しています…（数十秒かかることがあります）', () => api('/api/admin/fetch', { method: 'POST', body })));
+      toast(`✓ ${r.message}`);
+      if (seq === routeSeq) renderAdmin();
+    } catch (e) { toast(e.message); }
   };
-  document.getElementById('f-list').onsubmit = (ev) => { ev.preventDefault(); run({ kind: 'list', date: ev.target.date.value }); };
-  document.getElementById('f-race').onsubmit = (ev) => { ev.preventDefault(); run({ kind: ev.target.kind.value, id: ev.target.raceId.value.trim() }); };
+  document.getElementById('f-list').onsubmit = (ev) => { ev.preventDefault(); run({ kind: 'list', date: ev.target.date.value }, ev.target.querySelector('button')); };
+  document.getElementById('f-race').onsubmit = (ev) => { ev.preventDefault(); run({ kind: ev.target.kind.value, id: ev.target.raceId.value.trim() }, ev.target.querySelector('button')); };
   $app.querySelectorAll('[data-reset]').forEach((b) => {
     b.onclick = async () => {
       const pin = prompt(`${b.dataset.name} さんの新しい暗証番号（4〜8桁）`);

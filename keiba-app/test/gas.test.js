@@ -14,6 +14,7 @@ export function fakeGoogle() {
   const cache = new Map();
   const files = new Map();
   const fetched = [];
+  const opts = { predraw: false };
   let seq = 0;
   const makeFile = (name, content) => {
     const id = `f${++seq}`;
@@ -32,7 +33,11 @@ export function fakeGoogle() {
   const page = (url) => {
     if (url.includes('race_list_sub')) return url.includes('20261220') ? fx('race_list.html') : '<html><body></body></html>';
     if (url.includes('shutuba_past')) return fx('shutuba_past.html');
-    if (url.includes('shutuba.html')) return fx('shutuba.html');
+    if (url.includes('shutuba.html')) {
+      // 枠順確定前の出馬表（枠・馬番が空）
+      if (opts.predraw) return fx('shutuba.html').replace(/<td class="Waku\d[^"]*"><span>\d+<\/span><\/td>/g, '<td class="Waku Txt_C"><span></span></td>').replace(/<td class="Umaban\d[^"]*">\d+<\/td>/g, '<td class="Umaban Txt_C"></td>');
+      return fx('shutuba.html');
+    }
     if (url.includes('api_get_jra_odds')) return fx('odds.json');
     if (url.includes('result.html')) return fx('result.html');
     return null;
@@ -83,7 +88,7 @@ export function fakeGoogle() {
     },
     HtmlService: { createHtmlOutputFromFile: () => { const o = { setTitle: () => o, addMetaTag: () => o, setFaviconUrl: () => o }; return o; } },
   };
-  return { g, props, cache, files, fetched };
+  return { g, props, cache, files, fetched, opts };
 }
 
 test('GAS 版: 初期設定→登録→取得→予想→結果→ランキング', async () => {
@@ -211,4 +216,36 @@ test('GAS 版: 大きいデータもキャッシュを分けて出し入れで�
   assert.ok([...env.cache.keys()].filter((k) => k.startsWith('core:')).length > 2, '分割してキャッシュされる');
   const d = JSON.parse(ctx.api(JSON.stringify({ method: 'GET', path: '/api/dates', token })));
   assert.equal(d.data.dates[0].count, 400);
+});
+
+test('GAS 版: 枠順確定前に付けた印が、枠順確定後に馬番へ引き継がれる', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const token = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  const id = '202609050411';
+  env.opts.predraw = true;
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token).status, 200);
+  let d = call('GET', `/api/races/${id}`, null, token).data;
+  assert.ok(d.race.entries.every((e) => e.umaban == null), '馬番は未定');
+  assert.ok(d.sameDay.some((r) => r.id === id), '同じ日のレースも一緒に返す');
+  const home = call('GET', '/api/home', null, token).data;
+  assert.equal(home.races.find((r) => r.id === id).hasEntries, true);
+  // 馬ID・馬名の鍵で印を付ける。買い目はまだ作れない
+  const marks = { 'h:2024100001': '◎', 'n:テストブレイブ': '○' };
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks, tickets: [{ type: 'tansho', mode: 'form', cols: [[1]], amount: 100 }] }, token).status, 400);
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks }, token).status, 200);
+  d = call('GET', `/api/races/${id}`, null, token).data;
+  assert.deepEqual(d.predictions[0].marks, marks);
+  // 枠順が決まった出馬表を取ると、印が馬番に付け替わる
+  env.opts.predraw = false;
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token).status, 200);
+  d = call('GET', `/api/races/${id}`, null, token).data;
+  assert.deepEqual(d.predictions[0].marks, { 1: '◎', 2: '○' });
+  const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  assert.deepEqual(core.predictions[`${id}:${d.predictions[0].user.id}`].marks, { 1: '◎', 2: '○' }, '保存されている印も付け替わる');
+  assert.equal(core.races[id].drawFixed, true);
 });

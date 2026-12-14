@@ -1,7 +1,7 @@
 // デモ用の架空データ（馬・レース・メンバー・予想）を作る。
 // Node でもブラウザでも動くように、ファイルや乱数の外部依存を持たない。
 import { addDays, postAtIso } from './time.js';
-import { judgeTicket } from './bets.js';
+import { judgeTicket, entryKey } from './bets.js';
 
 export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }) {
   const db = { users: {}, races: {}, predictions: {}, comments: [] };
@@ -106,8 +106,10 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
           id, date, venue, venueCode: code, raceNo: no, kai: 5, day: di * 2 + 3, name, grade, startTime,
           postAt: postAtIso(date, startTime), course: `${surface}${dist}m`, surface: surface === 'ダ' ? 'ダート' : '芝', distance: dist,
           headcount: n, weather: '晴', baba: '良',
-          entries: entries.map(({ strength, ...e }) => e),
-          entriesUpdatedAt: nowIso, oddsUpdatedAt: nowIso,
+          // 1週間先のレースは枠順確定前（出走予定馬だけ・馬番とオッズは未定）
+          entries: entries.map(({ strength, ...e }) => (di === 2 ? { ...e, waku: null, umaban: null, odds: null, ninki: null } : e)),
+          drawFixed: di !== 2,
+          entriesUpdatedAt: nowIso, ...(di === 2 ? {} : { oddsUpdatedAt: nowIso }),
           ...(past ? { result: makeResult(entries) } : {}),
         };
       }
@@ -125,15 +127,15 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
     if (race.raceNo < 9) continue;
     for (const u of users) {
       if (rnd() < 0.2) continue;
-      const pool = [...race.entries].sort((a, b) => (a.ninki + rnd() * 6) - (b.ninki + rnd() * 6));
+      const pool = [...race.entries].sort((a, b) => ((a.ninki ?? rnd() * 10) + rnd() * 6) - ((b.ninki ?? rnd() * 10) + rnd() * 6));
       const marks = {};
-      ['◎', '○', '▲', '△', '△'].forEach((m, i) => { marks[pool[i].umaban] = m; });
+      ['◎', '○', '▲', '△', '△'].forEach((m, i) => { marks[entryKey(pool[i])] = m; });
       const [h, t1, t2, t3] = pool.map((e) => e.umaban);
       const tickets = [
         { type: 'tansho', mode: 'form', cols: [[h]], amount: 500 },
         { type: 'umaren', mode: 'form', cols: [[h], [t1, t2, t3]], amount: 300 },
         { type: 'sanrenpuku', mode: 'box', cols: [[h, t1, t2, t3]], amount: 100 },
-      ].slice(0, 1 + Math.floor(rnd() * 3));
+      ].slice(0, race.drawFixed ? 1 + Math.floor(rnd() * 3) : 0);
       for (const t of tickets) t.points = judgeTicket(t, {}).points;
       db.predictions[`${race.id}:${u.id}`] = { raceId: race.id, userId: u.id, marks, tickets, comment: rnd() < 0.5 ? pick(COMMENTS) : '', updatedAt: nowIso };
     }

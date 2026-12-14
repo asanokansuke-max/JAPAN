@@ -1,6 +1,6 @@
 // 自動取得のスケジューラー
 //  - レース一覧: 6時間ごとに今日から7日分
-//  - 出馬表    : 3日以内のレースを、当日は2時間・それ以外は6時間ごと
+//  - 出馬表    : 1週間以内のレースを、当日は2時間・3日以内は6時間・それより先（出走予定馬）は12時間ごと
 //  - オッズ    : 当日、発走3時間前から ODDS_INTERVAL_MIN 分ごと（それより前は1時間ごと）
 //  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
 // リクエストは1本ずつ、FETCH_DELAY_MS 空けて送る。
@@ -9,6 +9,7 @@ import { config } from './config.js';
 import { getDb, upsertRace, addFetchLog, save } from './store.js';
 import { todayJst, addDays, jstParts } from './time.js';
 import { source as netkeiba } from './sources/netkeiba.js';
+import { isDrawFixed, migrateMarks } from './bets.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -40,7 +41,15 @@ export async function fetchShutuba(id) {
     }
   }
   if (r.entries && r.entries.length === 0) delete r.entries;
-  upsertRace({ ...r, entriesUpdatedAt: new Date().toISOString() });
+  const race = upsertRace({ ...r, entriesUpdatedAt: new Date().toISOString() });
+  race.drawFixed = isDrawFixed(race.entries);
+  // 枠順確定前に馬ごとに付けた印を、馬番に付け替える
+  if (race.entries?.length) {
+    for (const p of Object.values(getDb().predictions)) {
+      if (p.raceId === id) p.marks = migrateMarks(p.marks, race.entries);
+    }
+  }
+  save();
 }
 
 export async function fetchOdds(id) {
@@ -99,8 +108,9 @@ export function planJobs(now = Date.now()) {
   for (const r of races) {
     if (!r.date || r.date < today) {
       // 過去のレースは結果だけ
-    } else if (r.date <= addDays(today, 2) && !r.result?.confirmed) {
-      const limit = r.date === today ? 2 * HOUR : 6 * HOUR;
+    } else if (r.date <= addDays(today, 6) && !r.result?.confirmed) {
+      // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
+      const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       if (!r.entries?.length || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
     }
 

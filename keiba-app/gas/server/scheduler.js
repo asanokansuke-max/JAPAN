@@ -1,6 +1,6 @@
 // GAS 版の自動取得（時間主導トリガーから5分ごとに tick を呼ぶ）
 //  - レース一覧: 6時間ごとに今日から7日分
-//  - 出馬表    : 3日以内のレースを、当日は2時間・それ以外は6時間ごと
+//  - 出馬表    : 1週間以内のレースを、当日は2時間・3日以内は6時間・それより先（出走予定馬）は12時間ごと
 //  - 近5走     : 出馬表が出たら1日1回
 //  - オッズ    : 当日 7:30 から1時間ごと、発走3時間前からは10分ごと
 //  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
@@ -11,6 +11,7 @@ import {
   addFetchLog, upsertLite, deriveFromEntries, compactResult,
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
+import { migrateMarks } from '../../src/bets.js';
 import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult } from '../../src/sources/netkeiba.js';
 
 const MIN = 60 * 1000;
@@ -65,6 +66,12 @@ export function fetchShutuba(id) {
     }
     const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
     deriveFromEntries(lite, file.entries);
+    // 枠順確定前に馬ごとに付けた印を、馬番に付け替える
+    if (file.entries?.length) {
+      for (const p of Object.values(core.predictions)) {
+        if (p.raceId === id) p.marks = migrateMarks(p.marks, file.entries);
+      }
+    }
   });
 }
 
@@ -131,8 +138,9 @@ export function planJobs(core, now = Date.now()) {
   }
   const nowJstTime = jstParts(new Date(now)).time;
   for (const r of Object.values(core.races)) {
-    if (r.date && r.date >= today && r.date <= addDays(today, 2) && !r.result?.confirmed) {
-      const limit = r.date === today ? 2 * HOUR : 6 * HOUR;
+    if (r.date && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed) {
+      // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
+      const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       if (!r.hasEntries || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
     }
     if (r.hasEntries && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {

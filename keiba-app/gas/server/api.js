@@ -3,7 +3,7 @@
 import { config } from './config.js';
 import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
-import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel } from '../../src/bets.js';
+import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
 import { judgePrediction, ranking } from '../../src/stats.js';
 import { summarizeRace, summarizeDates } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
@@ -90,6 +90,16 @@ function raceSummary(core, r, userId) {
 
 on('GET', /^\/api\/dates$/, {}, ({ core }) => ({ dates: summarizeDates(Object.values(core.races)) }));
 
+// 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
+on('GET', /^\/api\/home$/, {}, ({ core, query, user }) => {
+  const all = Object.values(core.races);
+  const dates = summarizeDates(all);
+  const today = todayJst();
+  const date = String(query.date || dates.find((d) => d.date >= today)?.date || dates[dates.length - 1]?.date || today);
+  const races = all.filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => raceSummary(core, r, user.id));
+  return { dates, date, races };
+});
+
 on('GET', /^\/api\/races$/, {}, ({ core, query, user }) => {
   const date = String(query.date || todayJst());
   const races = Object.values(core.races).filter((r) => r.date === date)
@@ -115,15 +125,16 @@ on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
   const all = Object.values(core.predictions).filter((p) => p.raceId === race.id);
   const visible = all.filter((p) => p.userId === user.id || canSeeOthers);
   const predictions = visible.map((p) => {
-    const j = judgePrediction(p, race);
+    const marks = migrateMarks(p.marks, race.entries);
+    const j = judgePrediction({ ...p, marks }, race);
     return {
-      user: publicUser(core.users[p.userId]), marks: p.marks, comment: p.comment, updatedAt: p.updatedAt,
+      user: publicUser(core.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
   });
   const markSummary = {};
   for (const p of visible) {
-    for (const [umaban, m] of Object.entries(p.marks || {})) {
+    for (const [umaban, m] of Object.entries(migrateMarks(p.marks, race.entries))) {
       markSummary[umaban] ||= {};
       markSummary[umaban][m] = (markSummary[umaban][m] || 0) + 1;
     }
@@ -135,6 +146,8 @@ on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
     predictions,
     markSummary,
     comments: core.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, user: publicUser(core.users[c.userId]) })),
+    sameDay: Object.values(core.races).filter((r) => r.date === race.date).sort((a, b) => a.id.localeCompare(b.id))
+      .map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
   };
 });
 
@@ -145,7 +158,7 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   if (isStarted(race) && !user.isAdmin) fail(400, '発走時刻を過ぎたので予想は変更できません');
   const marks = {};
   const used = new Set();
-  const valid = new Set((race.entries || []).map((e) => String(e.umaban)));
+  const valid = new Set((race.entries || []).map(entryKey));
   for (const [umaban, m] of Object.entries(body.marks || {})) {
     if (!MARKS.includes(m)) continue;
     if (valid.size && !valid.has(String(umaban))) continue;
@@ -157,6 +170,7 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   }
   let tickets;
   try { tickets = (body.tickets || []).slice(0, 50).map(normalizeTicket); } catch (e) { fail(400, e.message); }
+  if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) fail(400, '買い目は枠順が決まってから作れます');
   const comment = String(body.comment || '').slice(0, 1000);
   return withLock((core) => {
     const key = `${id}:${user.id}`;

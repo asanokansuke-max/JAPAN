@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { config } from './config.js';
 import { load, flush, getDb, save, newId, secret } from './store.js';
-import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel } from './bets.js';
+import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from './bets.js';
 import { judgePrediction, ranking } from './stats.js';
 import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
@@ -104,6 +104,16 @@ app.get('/api/dates', auth, (req, res) => {
   res.json({ dates: summarizeDates(Object.values(getDb().races)) });
 });
 
+// 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
+app.get('/api/home', auth, (req, res) => {
+  const all = Object.values(getDb().races);
+  const dates = summarizeDates(all);
+  const today = todayJst();
+  const date = String(req.query.date || dates.find((d) => d.date >= today)?.date || dates.at(-1)?.date || today);
+  const races = all.filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => raceSummary(r, req.user.id));
+  res.json({ dates, date, races });
+});
+
 app.get('/api/races', auth, (req, res) => {
   const date = String(req.query.date || todayJst());
   const races = Object.values(getDb().races).filter((r) => r.date === date)
@@ -123,9 +133,10 @@ app.get('/api/races/:id', auth, (req, res) => {
   const all = Object.values(db.predictions).filter((p) => p.raceId === race.id);
   const visible = all.filter((p) => p.userId === req.user.id || canSeeOthers);
   const predictions = visible.map((p) => {
-    const j = judgePrediction(p, race);
+    const marks = migrateMarks(p.marks, race.entries);
+    const j = judgePrediction({ ...p, marks }, race);
     return {
-      user: publicUser(db.users[p.userId]), marks: p.marks, comment: p.comment, updatedAt: p.updatedAt,
+      user: publicUser(db.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
   });
@@ -133,7 +144,7 @@ app.get('/api/races/:id', auth, (req, res) => {
   // みんなの印の集計（見られる範囲で）
   const markSummary = {};
   for (const p of visible) {
-    for (const [umaban, m] of Object.entries(p.marks || {})) {
+    for (const [umaban, m] of Object.entries(migrateMarks(p.marks, race.entries))) {
       markSummary[umaban] ||= {};
       markSummary[umaban][m] = (markSummary[umaban][m] || 0) + 1;
     }
@@ -147,6 +158,9 @@ app.get('/api/races/:id', auth, (req, res) => {
     markSummary,
     comments: db.comments.filter((c) => c.raceId === race.id)
       .map((c) => ({ ...c, user: publicUser(db.users[c.userId]) })),
+    // 同じ日のレース（前後のレースへの移動用。もう1回呼ばなくて済むように）
+    sameDay: Object.values(db.races).filter((r) => r.date === race.date).sort((a, b) => a.id.localeCompare(b.id))
+      .map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
   });
 });
 
@@ -158,7 +172,7 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
 
   const marks = {};
   const used = new Set();
-  const valid = new Set((race.entries || []).map((e) => String(e.umaban)));
+  const valid = new Set((race.entries || []).map(entryKey));
   for (const [umaban, m] of Object.entries(req.body.marks || {})) {
     if (!MARKS.includes(m)) continue;
     if (valid.size && !valid.has(String(umaban))) continue;
@@ -169,6 +183,7 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
     marks[umaban] = m;
   }
   const tickets = (req.body.tickets || []).slice(0, 50).map(normalizeTicket);
+  if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) throw new Error('買い目は枠順が決まってから作れます');
   const comment = String(req.body.comment || '').slice(0, 1000);
   const key = `${race.id}:${req.user.id}`;
   if (!Object.keys(marks).length && !tickets.length && !comment.trim()) {

@@ -1,6 +1,6 @@
 // プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
 import { todayJst } from '../src/time.js';
-import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel } from '../src/bets.js';
+import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
 import { judgePrediction, ranking } from '../src/stats.js';
 import { makeDemoData } from '../src/demo-data.js';
 import { summarizeRace, summarizeDates } from '../src/summary.js';
@@ -37,6 +37,16 @@ function routeApi(method, path, body) {
   if (p === '/api/dates') {
     return { data: { dates: summarizeDates(Object.values(db.races)) } };
   }
+  if (p === '/api/home') {
+    const dates = summarizeDates(Object.values(db.races));
+    const today = todayJst();
+    const date = url.searchParams.get('date') || dates.find((d) => d.date >= today)?.date || today;
+    const races = Object.values(db.races).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
+      const preds = Object.values(db.predictions).filter((x) => x.raceId === r.id);
+      return summarizeRace(r, preds, me.id, db.comments.filter((c) => c.raceId === r.id).length);
+    });
+    return { data: { dates, date, races } };
+  }
   if (p === '/api/races') {
     const date = url.searchParams.get('date');
     const races = Object.values(db.races).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
@@ -54,12 +64,13 @@ function routeApi(method, path, body) {
     const all = Object.values(db.predictions).filter((x) => x.raceId === race.id);
     const visible = all.filter((x) => x.userId === me.id || canSee);
     const markSummary = {};
-    for (const x of visible) for (const [u, mk] of Object.entries(x.marks || {})) { markSummary[u] ||= {}; markSummary[u][mk] = (markSummary[u][mk] || 0) + 1; }
+    for (const x of visible) for (const [u, mk] of Object.entries(migrateMarks(x.marks, race.entries))) { markSummary[u] ||= {}; markSummary[u][mk] = (markSummary[u][mk] || 0) + 1; }
     return { data: {
       race: { ...race, sourceUrl: `https://race.netkeiba.com/race/shutuba.html?race_id=${race.id}` },
       started: started(race), hiddenCount: all.length - visible.length, markSummary,
-      predictions: visible.map((x) => { const j = judgePrediction(x, race); return { user: pub(db.users[x.userId]), marks: x.marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
+      predictions: visible.map((x) => { const marks = migrateMarks(x.marks, race.entries); const j = judgePrediction({ ...x, marks }, race); return { user: pub(db.users[x.userId]), marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
       comments: db.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, user: pub(db.users[c.userId]) })),
+      sameDay: Object.values(db.races).filter((r) => r.date === race.date).map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
     } };
   }
   m = /^\/api\/races\/(\w+)\/prediction$/.exec(p);
@@ -68,6 +79,7 @@ function routeApi(method, path, body) {
     if (started(race) && !me.isAdmin) return err(400, '発走時刻を過ぎたので予想は変更できません');
     try {
       const tickets = (body.tickets || []).map(normalizeTicket);
+      if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) return err(400, '買い目は枠順が決まってから作れます');
       db.predictions[`${race.id}:${me.id}`] = { raceId: race.id, userId: me.id, marks: body.marks || {}, tickets, comment: body.comment || '', updatedAt: new Date().toISOString() };
     } catch (e) { return err(400, e.message); }
     return { data: { ok: true } };
@@ -90,6 +102,8 @@ const realFetch = window.fetch.bind(window);
 window.fetch = async (path, opts = {}) => {
   if (typeof path !== 'string' || !path.startsWith('/api/')) return realFetch(path, opts);
   const { status = 200, data } = routeApi(opts.method || 'GET', path, opts.body ? JSON.parse(opts.body) : {});
+  // 本番（GAS）の待ち時間に少し近づけて、読み込み中の表示を確かめられるようにする
+  await new Promise((r) => setTimeout(r, opts.method && opts.method !== 'GET' ? 700 : 350));
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 };
 // プレビューの枠では confirm/prompt が使えないので置き換える

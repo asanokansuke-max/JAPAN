@@ -58,3 +58,17 @@ test('ながしの表示と点数', () => {
   assert.equal(ticketLabel(t2), '3連複 ながし 軸4,7 相手1,9,12');
   assert.equal(ticketLabel(normalizeTicket({ type: 'umatan', mode: 'form', kind: 'nagashi', axis: 1, cols: [[4], [1, 2]], amount: 100 })), '馬単 ながし 軸4 相手1,2');
 });
+
+test('枠順確定前の印は、枠順が決まると馬番に引き継がれる', async () => {
+  const { entryKey, isDrawFixed, migrateMarks } = await import('../src/bets.js');
+  const pre = [{ name: 'アオイ', horseId: '111', umaban: null }, { name: 'ミドリ', umaban: null }, { name: 'キイロ', horseId: '333', umaban: null }];
+  assert.equal(entryKey(pre[0]), 'h:111');
+  assert.equal(entryKey(pre[1]), 'n:ミドリ');
+  assert.equal(isDrawFixed(pre), false);
+  const marks = { 'h:111': '◎', 'n:ミドリ': '○', 'h:333': '▲' };
+  assert.deepEqual(migrateMarks(marks, pre), marks, '確定前はそのまま');
+  const post = [{ name: 'アオイ', horseId: '111', umaban: 7 }, { name: 'ミドリ', horseId: '222', umaban: 3 }];
+  assert.equal(isDrawFixed(post), true);
+  assert.deepEqual(migrateMarks(marks, post), { 7: '◎', 3: '○' }, '出走しない馬の印は消える');
+  assert.deepEqual(migrateMarks({ 5: '◎' }, post), { 5: '◎' });
+});
