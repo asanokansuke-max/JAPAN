@@ -169,9 +169,9 @@ async function renderHome(date) {
   const venues = [...new Set(races.map((r) => r.venue))];
   const graded = races.filter((r) => gradeRank(r.grade) <= 3).sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || a.raceNo - b.raceNo);
 
-  const dateChips = dates.slice(-30).map((d) => `<a class="chip ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''}" href="#/d/${d.date}">${fmtDate(d.date)}${d.top ? ` <span class="grade ${esc(d.top.grade)}">${esc(d.top.grade)}</span>` : ''}</a>`).join('');
+  const dateBar = renderDateBar(dates, date, today);
   $app.innerHTML = `
-    <div class="chips" id="dates">${dateChips || '<span class="muted small">まだレース情報がありません</span>'}</div>
+    ${dateBar}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
     ${graded.length ? `<div class="features">${graded.map(featureCard).join('')}</div>` : ''}
     ${venues.map((v) => {
@@ -193,10 +193,35 @@ async function renderHome(date) {
         <div class="races">${list.map(raceItem).join('')}</div>
       </details>`;
     }).join('')}`;
-  document.querySelector('#dates .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   $app.querySelectorAll('details.venue').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) openVenues.add(d.dataset.key); else openVenues.delete(d.dataset.key); rememberVenues(); });
   });
+}
+
+// 開催日のタイル（画面幅に収まる数だけ並べ、前後は矢印で移動）
+function renderDateBar(dates, date, today) {
+  if (!dates.length) return '<div class="card muted small">まだレース情報がありません</div>';
+  const per = Math.max(3, Math.min(5, Math.floor((Math.min(innerWidth, 980) - 120) / 64)));
+  const idx = Math.max(0, dates.findIndex((d) => d.date === date));
+  const start = Math.min(Math.max(0, idx - Math.floor(per / 2)), Math.max(0, dates.length - per));
+  const shown = dates.slice(start, start + per);
+  const prev = dates[idx - 1]?.date;
+  const next = dates[idx + 1]?.date;
+  const tile = (d) => {
+    const x = new Date(`${d.date}T12:00:00+09:00`);
+    const wd = x.getDay();
+    return `<a class="day ${d.date === date ? 'on' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" href="#/d/${d.date}" ${d.date === date ? 'aria-current="date"' : ''}>
+      <small>${d.date === today ? '今日' : `${x.getMonth() + 1}月`}</small>
+      <b>${x.getDate()}</b>
+      <span class="wd">${WEEK[wd]}</span>
+      <span class="day-g ${d.top ? esc(d.top.grade) : ''}">${d.top ? esc(d.top.grade) : ''}</span>
+    </a>`;
+  };
+  return `<nav class="datebar" id="dates" aria-label="開催日">
+    <a class="day-arrow ${prev ? '' : 'off'}" ${prev ? `href="#/d/${prev}"` : 'aria-disabled="true"'} aria-label="前の開催日">‹</a>
+    <div class="days" style="--n:${shown.length}">${shown.map(tile).join('')}</div>
+    <a class="day-arrow ${next ? '' : 'off'}" ${next ? `href="#/d/${next}"` : 'aria-disabled="true"'} aria-label="次の開催日">›</a>
+  </nav>`;
 }
 
 function featureCard(r) {

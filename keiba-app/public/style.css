@@ -547,3 +547,22 @@ table.entries { table-layout: fixed; }
 .drawer-sep { flex: 1; min-height: 16px; }
 .drawer-foot { font-size: 11px; color: var(--muted); margin: 10px 4px 0; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .drawer-panel, .drawer-back { transition: none; } }
+
+/* ---------- 開催日のタイル ---------- */
+.datebar { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; align-items: center; gap: 6px; margin-bottom: 14px; }
+.days { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; }
+.day { display: flex; flex-direction: column; align-items: center; padding: 7px 2px 6px; border-radius: 16px; background: var(--card); text-decoration: none;
+  box-shadow: var(--shadow); line-height: 1.15; border: 2px solid transparent; transition: transform .1s; }
+.day:hover { transform: translateY(-1px); }
+.day small { font-size: 10px; font-weight: 800; color: var(--muted); }
+.day b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.day .wd { font-size: 11px; font-weight: 800; color: var(--muted); }
+.day.sat .wd { color: #2f80ed; } .day.sun .wd { color: #ff3b6b; }
+.day-g { margin-top: 3px; height: 15px; min-width: 24px; border-radius: 5px; font-size: 10px; font-weight: 800; color: #fff; display: grid; place-items: center; padding: 0 4px; }
+.day-g.G1 { background: #2f6bff; } .day-g.G2 { background: #ff3b6b; } .day-g.G3 { background: #12b76a; }
+.day.on { background: var(--green); border-color: var(--green-d); box-shadow: 0 3px 0 var(--green-d); }
+.day.on small, .day.on b, .day.on .wd { color: #fff; }
+.day.on .day-g.G1 { background: #ffd23f; color: #2b1d00; }
+.day-arrow { display: grid; place-items: center; width: 36px; height: 56px; border-radius: 12px; text-decoration: none; font-size: 26px; font-weight: 800;
+  color: var(--green-d); background: var(--card); box-shadow: var(--shadow); }
+.day-arrow.off { opacity: .3; pointer-events: none; }
