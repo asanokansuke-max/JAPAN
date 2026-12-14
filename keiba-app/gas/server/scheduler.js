@@ -1,0 +1,216 @@
+// GAS 版の自動取得（時間主導トリガーから5分ごとに tick を呼ぶ）
+//  - レース一覧: 6時間ごとに今日から7日分
+//  - 出馬表    : 3日以内のレースを、当日は2時間・それ以外は6時間ごと
+//  - 近5走     : 出馬表が出たら1日1回
+//  - オッズ    : 当日 7:30 から1時間ごと、発走3時間前からは10分ごと
+//  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
+// ネットへの取得はロックの外で行い、反映するときだけロックを取る。
+import { config } from './config.js';
+import {
+  loadCore, withLock, readRaceFile, writeRaceFile, deleteRaceFile,
+  addFetchLog, upsertLite, deriveFromEntries, compactResult,
+} from './store.js';
+import { todayJst, addDays, jstParts } from '../../src/time.js';
+import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult } from '../../src/sources/netkeiba.js';
+
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const age = (iso) => (iso ? Date.now() - new Date(iso).getTime() : Infinity);
+const nowIso = () => new Date().toISOString();
+
+// ---------- 取得（ネット） ----------
+export function fetchText(url) {
+  const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'Accept-Language': 'ja' } });
+  const code = res.getResponseCode();
+  if (code !== 200) throw new Error(`HTTP ${code} ${url}`);
+  const headers = res.getHeaders() || {};
+  const ct = headers['Content-Type'] || headers['content-type'] || '';
+  let charset = (/charset=([\w-]+)/i.exec(ct) || [])[1];
+  if (!charset) {
+    const head = res.getContentText('ISO-8859-1').slice(0, 2048);
+    charset = (/charset=["']?([\w-]+)/i.exec(head) || [])[1] || 'UTF-8';
+  }
+  try {
+    return res.getContentText(charset.toUpperCase());
+  } catch (e) {
+    return res.getContentText('UTF-8');
+  }
+}
+
+// ---------- 取得して反映 ----------
+export function fetchRaceList(date) {
+  const list = parseRaceList(fetchText(urls.raceList(date.replace(/-/g, ''))), date);
+  withLock((core) => {
+    for (const r of list) upsertLite(core, r);
+    core.meta.listFetchedAt[date] = nowIso();
+    if (list.length) addFetchLog(core, 'info', `${date} のレース一覧 ${list.length}件`);
+  });
+  return list.length;
+}
+
+export function fetchShutuba(id) {
+  const r = parseShutuba(fetchText(urls.shutuba(id)), id);
+  withLock((core) => {
+    const file = readRaceFile(core, id) || { id };
+    if (r.entries?.length) {
+      // 出馬表ページのオッズは空のことが多いので、取得済みのオッズ・近5走を消さない
+      for (const e of r.entries) {
+        const old = file.entries?.find((x) => x.umaban === e.umaban);
+        if (old && e.odds == null) { e.odds = old.odds; e.ninki = old.ninki; }
+        if (old?.past && old.name === e.name) e.past = old.past;
+        if (old?.horseId && !e.horseId) e.horseId = old.horseId;
+      }
+      file.entries = r.entries;
+      writeRaceFile(core, id, file);
+    }
+    const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
+    deriveFromEntries(lite, file.entries);
+  });
+}
+
+export function fetchOdds(id) {
+  const o = parseOdds(fetchText(urls.odds(id)));
+  withLock((core) => {
+    const file = readRaceFile(core, id);
+    const lite = core.races[id];
+    if (lite) lite.oddsUpdatedAt = nowIso();
+    if (!o || !file?.entries || !lite) return;
+    for (const e of file.entries) {
+      const x = o.odds[e.umaban];
+      if (x) { e.odds = x.odds; e.ninki = x.ninki; }
+    }
+    writeRaceFile(core, id, file);
+    deriveFromEntries(lite, file.entries);
+  });
+}
+
+export function fetchPast(id) {
+  const data = parsePast(fetchText(urls.past(id)));
+  return withLock((core) => {
+    const file = readRaceFile(core, id);
+    const lite = core.races[id];
+    if (lite) lite.pastUpdatedAt = nowIso();
+    if (!file?.entries || !data) return 0;
+    let n = 0;
+    for (const e of file.entries) {
+      const x = data[e.umaban] && (!data[e.umaban].name || data[e.umaban].name === e.name)
+        ? data[e.umaban] : Object.values(data).find((v) => v.name === e.name);
+      if (x) { e.past = x.past; if (x.horseId) e.horseId = x.horseId; n++; }
+    }
+    writeRaceFile(core, id, file);
+    return n;
+  });
+}
+
+export function fetchResult(id) {
+  const res = parseResult(fetchText(urls.result(id)));
+  return withLock((core) => {
+    const lite = core.races[id];
+    if (!lite) return false;
+    lite.resultTries = (lite.resultTries || 0) + 1;
+    lite.resultTriedAt = nowIso();
+    if (res.order.length) {
+      const result = { ...res, fetchedAt: nowIso() };
+      const file = readRaceFile(core, id) || { id };
+      file.result = result;
+      writeRaceFile(core, id, file);
+      lite.result = compactResult(result);
+      if (res.confirmed) addFetchLog(core, 'info', `${lite.venue || ''}${lite.raceNo || ''}R ${lite.name || id} の結果・払戻を取得`);
+    }
+    return !!res.confirmed;
+  });
+}
+
+// ---------- 今やるべき取得 ----------
+export function planJobs(core, now = Date.now()) {
+  const today = todayJst();
+  const jobs = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(today, i);
+    if (age(core.meta.listFetchedAt?.[d]) > 6 * HOUR) jobs.push({ kind: 'list', date: d });
+  }
+  const nowJstTime = jstParts(new Date(now)).time;
+  for (const r of Object.values(core.races)) {
+    if (r.date && r.date >= today && r.date <= addDays(today, 2) && !r.result?.confirmed) {
+      const limit = r.date === today ? 2 * HOUR : 6 * HOUR;
+      if (!r.hasEntries || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
+    }
+    if (r.hasEntries && r.date >= today && r.date <= addDays(today, 6) && !r.result?.confirmed && age(r.pastUpdatedAt) > 20 * HOUR) {
+      jobs.push({ kind: 'past', id: r.id });
+    }
+    const post = r.postAt ? new Date(r.postAt).getTime() : null;
+    if (r.date === today && post && now < post && r.hasEntries && nowJstTime >= '07:30') {
+      const interval = post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
+      if (age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
+    }
+    if (post && now > post + 10 * MIN && !r.result?.confirmed && (r.resultTries || 0) < 30 && now - post < 7 * 24 * HOUR) {
+      if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
+    }
+  }
+  const prio = { result: 0, odds: 1, shutuba: 2, past: 3, list: 4 };
+  jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
+  return jobs;
+}
+
+export function runJob(job) {
+  if (job.kind === 'list') return fetchRaceList(job.date);
+  if (job.kind === 'shutuba') return fetchShutuba(job.id);
+  if (job.kind === 'past') return fetchPast(job.id);
+  if (job.kind === 'odds') return fetchOdds(job.id);
+  if (job.kind === 'result') return fetchResult(job.id);
+  throw new Error(`不明な取得: ${job.kind}`);
+}
+
+// 失敗したときは、しばらく同じ取得を繰り返さないように時刻だけ進める
+function markFailed(job, message) {
+  withLock((core) => {
+    addFetchLog(core, 'error', `${job.kind} ${job.id || job.date}: ${message}`);
+    const r = core.races[job.id];
+    if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
+    if (!r) return;
+    if (job.kind === 'shutuba') r.entriesUpdatedAt = nowIso();
+    if (job.kind === 'odds') r.oddsUpdatedAt = nowIso();
+    if (job.kind === 'past') r.pastUpdatedAt = nowIso();
+    if (job.kind === 'result') { r.resultTriedAt = nowIso(); r.resultTries = (r.resultTries || 0) + 1; }
+  });
+}
+
+/** 古くて誰も予想・コメントしていないレースを消す（1日1回） */
+export function prune(core) {
+  const limit = addDays(todayJst(), -10);
+  const used = new Set([
+    ...Object.values(core.predictions).map((p) => p.raceId),
+    ...core.comments.map((c) => c.raceId),
+  ]);
+  let n = 0;
+  for (const r of Object.values(core.races)) {
+    if (r.date && r.date < limit && !used.has(r.id)) {
+      deleteRaceFile(core, r.id);
+      delete core.races[r.id];
+      n++;
+    }
+  }
+  for (const d of Object.keys(core.meta.listFetchedAt)) if (d < limit) delete core.meta.listFetchedAt[d];
+  core.meta.prunedAt = nowIso();
+  return n;
+}
+
+export function tick() {
+  if (!config.fetchEnabled) return { skipped: true };
+  const started = Date.now();
+  const core = loadCore();
+  if (age(core.meta.prunedAt) > 24 * HOUR) withLock(prune);
+  const jobs = planJobs(core).slice(0, config.maxRequestsPerTick);
+  let done = 0;
+  for (const job of jobs) {
+    if (Date.now() - started > config.tickBudgetMs) break;
+    try {
+      runJob(job);
+    } catch (e) {
+      markFailed(job, e.message || String(e));
+    }
+    done++;
+    Utilities.sleep(config.fetchDelayMs);
+  }
+  return { planned: jobs.length, done };
+}

@@ -24,14 +24,23 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    method: opts.method || 'GET',
-    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith('/api/login')) { location.hash = '#/login'; throw new Error(data.error); }
-  if (!res.ok) { const e = new Error(data.error || `エラー (${res.status})`); e.data = data; throw e; }
+  let status;
+  let data;
+  if (window.KB_API) {
+    // GAS 版: google.script.run 経由（gas/client/transport.js）
+    ({ status, data } = await window.KB_API(opts.method || 'GET', path, opts.body));
+  } else {
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    status = res.status;
+    data = await res.json().catch(() => ({}));
+  }
+  data ||= {};
+  if (status === 401 && !path.startsWith('/api/login')) { location.hash = '#/login'; throw new Error(data.error); }
+  if (status >= 400) { const e = new Error(data.error || `エラー (${status})`); e.data = data; throw e; }
   return data;
 }
 

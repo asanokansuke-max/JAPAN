@@ -7,10 +7,10 @@ export function summarizeRace(r, preds, userId, commentCount = 0) {
   return {
     id: r.id, date: r.date, venue: r.venue, kai: r.kai, day: r.day, raceNo: r.raceNo, name: r.name, grade: r.grade,
     course: r.course, startTime: r.startTime, postAt: r.postAt, headcount: r.headcount,
-    hasEntries: !!r.entries?.length, hasResult: !!r.result?.confirmed,
+    hasEntries: !!(r.entries?.length || r.hasEntries), hasResult: !!r.result?.confirmed,
     winner: r.result?.order?.find((o) => o.rank === 1)?.name || null,
     topPay: pay,
-    favorite: r.entries?.find((e) => e.ninki === 1)?.name || null,
+    favorite: r.entries?.find((e) => e.ninki === 1)?.name || r.favorite || null,
     predictionCount: preds.length, mine: preds.some((p) => p.userId === userId),
     comments: commentCount,
   };

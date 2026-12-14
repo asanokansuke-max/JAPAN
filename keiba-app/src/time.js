@@ -1,12 +1,12 @@
-// 日本時間の扱い（サーバーのタイムゾーンに依存しない）
-const fmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hour12: false,
-});
+// 日本時間の扱い（サーバーのタイムゾーンや Intl に依存しない。日本は夏時間が無いので +9 時間で計算）
+const pad = (n) => String(n).padStart(2, '0');
 
 export function jstParts(d = new Date()) {
-  const p = Object.fromEntries(fmt.formatToParts(d).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
+  const j = new Date(d.getTime() + 9 * 3600 * 1000);
+  return {
+    date: `${j.getUTCFullYear()}-${pad(j.getUTCMonth() + 1)}-${pad(j.getUTCDate())}`,
+    time: `${pad(j.getUTCHours())}:${pad(j.getUTCMinutes())}`,
+  };
 }
 
 export const todayJst = () => jstParts().date;
@@ -23,4 +23,4 @@ export function postAtIso(date, time) {
   return new Date(`${date}T${h.padStart(2, '0')}:${m}:00+09:00`).toISOString();
 }
 
-export const compactDate = (dateStr) => dateStr.replaceAll('-', '');
+export const compactDate = (dateStr) => dateStr.replace(/-/g, '');

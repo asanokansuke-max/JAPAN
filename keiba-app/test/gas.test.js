@@ -1,0 +1,209 @@
+// GAS 版の通し確認: gas/dist/Code.js を、Google のサービスを真似た箱の中で動かす
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import { build } from '../gas/build.mjs';
+
+const fx = (f) => fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
+const signed = (buf) => Array.from(new Int8Array(buf.buffer, buf.byteOffset, buf.length));
+
+export function fakeGoogle() {
+  const props = new Map();
+  const cache = new Map();
+  const files = new Map();
+  const fetched = [];
+  let seq = 0;
+  const makeFile = (name, content) => {
+    const id = `f${++seq}`;
+    const f = {
+      name, content, trashed: false,
+      getId: () => id,
+      setContent: (c) => { f.content = c; },
+      getBlob: () => ({ getDataAsString: () => f.content }),
+      setTrashed: (t) => { f.trashed = t; },
+    };
+    files.set(id, f);
+    return f;
+  };
+  const folder = { createFile: (name, content) => makeFile(name, content), getId: () => 'folder1' };
+  const bytes = (s) => Buffer.byteLength(s, 'utf8');
+  const page = (url) => {
+    if (url.includes('race_list_sub')) return url.includes('20261220') ? fx('race_list.html') : '<html><body></body></html>';
+    if (url.includes('shutuba_past')) return fx('shutuba_past.html');
+    if (url.includes('shutuba.html')) return fx('shutuba.html');
+    if (url.includes('api_get_jra_odds')) return fx('odds.json');
+    if (url.includes('result.html')) return fx('result.html');
+    return null;
+  };
+  const g = {
+    console: { log() {}, error() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => props.set(k, String(v)) }) },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => cache.get(k) ?? null,
+        put: (k, v) => { if (bytes(v) > 100 * 1024) throw new Error('Argument too large'); cache.set(k, v); },
+        putAll: (o) => { for (const [k, v] of Object.entries(o)) { if (bytes(v) > 100 * 1024) throw new Error('Argument too large'); cache.set(k, v); } },
+        getAll: (keys) => Object.fromEntries(keys.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])),
+        remove: (k) => cache.delete(k),
+      }),
+    },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    DriveApp: {
+      createFolder: () => folder,
+      getFolderById: () => folder,
+      getFileById: (id) => { const f = files.get(id); if (!f || f.trashed) throw new Error('not found'); return f; },
+    },
+    UrlFetchApp: {
+      fetch: (url) => {
+        fetched.push(url);
+        const body = page(url);
+        return {
+          getResponseCode: () => (body == null ? 404 : 200),
+          getHeaders: () => ({ 'Content-Type': url.includes('api_get') ? 'application/json' : 'text/html; charset=EUC-JP' }),
+          getContentText: () => body ?? '',
+        };
+      },
+    },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, s) => signed(crypto.createHash(alg).update(s, 'utf8').digest()),
+      computeHmacSha256Signature: (v, k) => signed(crypto.createHmac('sha256', k).update(v).digest()),
+      base64EncodeWebSafe: (b) => Buffer.from(Uint8Array.from(b, (x) => (x + 256) % 256)).toString('base64url'),
+      getUuid: () => crypto.randomUUID(),
+      sleep() {},
+    },
+    ScriptApp: {
+      triggers: [],
+      getProjectTriggers() { return this.triggers; },
+      deleteTrigger() {},
+      newTrigger(fn) { const self = this; return { timeBased: () => ({ everyMinutes: () => ({ create: () => self.triggers.push({ getHandlerFunction: () => fn }) }) }) }; },
+    },
+    HtmlService: { createHtmlOutputFromFile: () => { const o = { setTitle: () => o, addMetaTag: () => o, setFaviconUrl: () => o }; return o; } },
+  };
+  return { g, props, cache, files, fetched };
+}
+
+test('GAS 版: 初期設定→登録→取得→予想→結果→ランキング', async () => {
+  const dist = await build({ quiet: true });
+  const code = fs.readFileSync(`${dist}/Code.js`, 'utf8');
+  assert.ok(!code.includes('import.meta'), 'import.meta が残っている');
+  assert.ok(!/[^\w$]require\(/.test(code), 'require( が残っている');
+  const html = fs.readFileSync(`${dist}/index.html`, 'utf8');
+  assert.ok(!/<script[^>]+src=/.test(html), '画面は1ファイルに埋め込まれている');
+
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(code, ctx, { filename: 'Code.js' });
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+
+  // 初期設定前はエラーになる
+  assert.equal(call('GET', '/api/me').status, 500);
+  assert.match(ctx.setup(), /準備ができました/);
+  assert.equal(env.g.ScriptApp.triggers.length, 1);
+  assert.ok(ctx.doGet());
+
+  // 登録とログイン（最初の人が管理者）
+  env.props.set('GROUP_PASSCODE', 'umauma');
+  assert.equal(call('POST', '/api/login', { name: 'たろう', pin: '1234' }).status, 401);
+  const a = call('POST', '/api/login', { name: 'たろう', pin: '1234', passcode: 'umauma' });
+  assert.equal(a.status, 200);
+  assert.ok(a.data.user.isAdmin);
+  const ta = a.data.token;
+  const b = call('POST', '/api/login', { name: 'はなこ', pin: '5678', passcode: 'umauma' }).data;
+  assert.equal(b.user.isAdmin, false);
+  assert.equal(call('POST', '/api/login', { name: 'はなこ', pin: '0000' }).status, 401);
+  assert.equal(call('GET', '/api/me', null, ta).data.user.name, 'たろう');
+  assert.equal(call('GET', '/api/me', null, `${ta}x`).data.user, null, '改ざんしたトークンは通らない');
+  assert.equal(call('GET', '/api/races?date=2026-12-20').status, 401);
+  assert.equal(call('GET', '/api/admin/status', null, b.token).status, 403);
+
+  // 自動取得: 1回目で7日分の一覧を取る
+  const t1 = ctx.tick();
+  assert.equal(t1.planned, 7);
+  const dates = call('GET', '/api/dates', null, ta).data.dates;
+  assert.deepEqual(dates.map((d) => d.date), ['2026-12-20']);
+  assert.equal(dates[0].top.grade, 'G1');
+  let races = call('GET', '/api/races?date=2026-12-20', null, ta).data.races;
+  assert.equal(races.length, 3);
+
+  // 管理画面から出馬表・オッズ・近5走・結果をまとめて取る
+  const id = '202609050411';
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, ta).status, 200);
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'odds', id }, ta).status, 200);
+  assert.equal(call('POST', '/api/admin/fetch', { kind: 'past', id }, ta).status, 200);
+  let detail = call('GET', `/api/races/${id}`, null, ta).data;
+  assert.equal(detail.race.entries.length, 3);
+  assert.equal(detail.race.entries[1].odds, 5.1);
+  assert.equal(detail.race.entries[0].past[0].race, 'デイリー杯2歳S');
+  races = call('GET', '/api/races?date=2026-12-20', null, ta).data.races;
+  const sum = races.find((r) => r.id === id);
+  assert.equal(sum.hasEntries, true);
+  assert.ok(sum.favorite, '一覧に1番人気が出る');
+
+  // 近5走は core.json には入らない（軽いまま）
+  const coreFile = [...env.files.values()].find((f) => f.name === 'core.json');
+  assert.ok(!coreFile.content.includes('デイリー杯2歳S'));
+  assert.ok([...env.files.values()].some((f) => f.name === `race-${id}.json` && f.content.includes('デイリー杯2歳S')));
+
+  // 予想（発走前は、自分が予想するまで他人のは見えない）
+  const n1 = detail.race.entries[0].umaban;
+  const n2 = detail.race.entries[1].umaban;
+  const body = { marks: { [n1]: '◎', [n2]: '○' }, tickets: [{ type: 'tansho', mode: 'form', cols: [[n1]], amount: 100 }], comment: 'いける' };
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, body, ta).status, 200);
+  assert.equal(call('GET', `/api/races/${id}`, null, b.token).data.hiddenCount, 1);
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks: { [n2]: '◎' }, tickets: [{ type: 'tansho', mode: 'form', cols: [[n2]], amount: 50 }] }, b.token).status, 400, '100円単位でない');
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks: { [n2]: '◎' } }, b.token).status, 200);
+  assert.equal(call('GET', `/api/races/${id}`, null, b.token).data.predictions.length, 2);
+
+  // コメント
+  assert.equal(call('POST', `/api/races/${id}/comments`, { text: '【パドック】よさそう' }, b.token).status, 200);
+  const cid = call('GET', `/api/races/${id}`, null, ta).data.comments[0].id;
+  assert.equal(call('DELETE', `/api/comments/${cid}`, null, b.token).status, 200);
+
+  // 発走時刻を過ぎたことにして、自動取得で結果を取る
+  const core = JSON.parse(coreFile.content);
+  core.races[id].postAt = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  coreFile.content = JSON.stringify(core);
+  env.cache.clear();
+  env.fetched.length = 0;
+  ctx.tick();
+  assert.ok(env.fetched.some((u) => u.includes('result.html')), '結果を取りに行く');
+  detail = call('GET', `/api/races/${id}`, null, ta).data;
+  assert.equal(detail.race.result.confirmed, true);
+  assert.equal(detail.started, true);
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, body, b.token).status, 400, '発走後は変更できない');
+  const mine = detail.predictions.find((p) => p.user.name === 'たろう');
+  assert.equal(mine.settled, true);
+
+  const rank = call('GET', '/api/ranking?period=all', null, ta).data.rows;
+  assert.equal(rank.length, 2);
+  assert.ok(rank.find((r) => r.name === 'たろう').races === 1);
+  const st = call('GET', '/api/admin/status', null, ta).data;
+  assert.ok(st.log.some((l) => /結果・払戻/.test(l.message)));
+  assert.equal(st.users.length, 2);
+
+  // 暗証番号の再設定
+  assert.equal(call('POST', `/api/admin/users/${b.user.id}/reset-pin`, { pin: '2468' }, ta).status, 200);
+  assert.equal(call('POST', '/api/login', { name: 'はなこ', pin: '2468' }).status, 200);
+});
+
+test('GAS 版: 大きいデータもキャッシュを分けて出し入れできる', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const coreFile = [...env.files.values()].find((f) => f.name === 'core.json');
+  const core = JSON.parse(coreFile.content);
+  for (let i = 0; i < 400; i++) core.races[`2026090504${String(i).padStart(2, '0')}x${i}`] = { id: `r${i}`, date: '2026-12-20', name: 'あいうえおかきくけこ'.repeat(20) };
+  coreFile.content = JSON.stringify(core);
+  env.cache.clear();
+  const token = JSON.parse(ctx.api(JSON.stringify({ method: 'POST', path: '/api/login', body: { name: 'a', pin: '1111' } }))).data.token;
+  assert.ok(token);
+  assert.ok([...env.cache.keys()].filter((k) => k.startsWith('core:')).length > 2, '分割してキャッシュされる');
+  const d = JSON.parse(ctx.api(JSON.stringify({ method: 'GET', path: '/api/dates', token })));
+  assert.equal(d.data.dates[0].count, 400);
+});
