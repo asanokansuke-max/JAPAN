@@ -64,7 +64,7 @@ export async function fetchPast(id) {
   for (const e of race.entries) {
     const x = data[e.umaban] && (!data[e.umaban].name || data[e.umaban].name === e.name)
       ? data[e.umaban] : Object.values(data).find((v) => v.name === e.name);
-    if (x) { e.past = x.past; n++; }
+    if (x) { e.past = x.past; if (x.horseId) e.horseId = x.horseId; n++; }
   }
   race.pastUpdatedAt = new Date().toISOString();
   save();

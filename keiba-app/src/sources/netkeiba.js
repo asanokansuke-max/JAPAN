@@ -20,6 +20,9 @@ export const urls = {
   odds: (id) => `${BASE}/api/api_get_jra_odds.html?race_id=${id}&type=1&action=update`,
   result: (id) => `${BASE}/race/result.html?race_id=${id}`,
   past: (id) => `${BASE}/race/shutuba_past.html?race_id=${id}`,
+  horse: (horseId) => `https://db.netkeiba.com/horse/${horseId}/`,
+  pedigree: (horseId) => `https://db.netkeiba.com/horse/ped/${horseId}/`,
+  pastRace: (raceId) => `https://db.netkeiba.com/race/${raceId}/`,
   page: (id) => `${BASE}/race/shutuba.html?race_id=${id}`,
 };
 
@@ -112,8 +115,10 @@ export function parseShutuba(html, id) {
     if (!name) return;
     const barei = $tr.find('td.Barei').first();
     const odds = toNum(clean($tr.find('.Popular span, td.Popular').first().text()));
+    const horseHref = $tr.find('.HorseName a, a[href*="/horse/"]').first().attr('href') || '';
     entries.push({
       waku, umaban, name,
+      horseId: (/\/horse\/(\w+)/.exec(horseHref) || [])[1],
       sexAge: clean(barei.text()),
       weight: toNum(clean(barei.next('td').text())),
       jockey: clean($tr.find('td.Jockey').text()),
@@ -252,7 +257,9 @@ export function parsePastCell($, td) {
   const course = /(芝|ダ|障)\s*(\d{3,4})/.exec(d5);
   const babaKey = (/(?:^|\s|\d)(良|稍重|稍|重|不良|不)(?:\s|$)/.exec(d5) || [])[1];
   const raceEl = $td.find('.Data02').first();
+  const raceHref = $td.find('.Data02 a, a[href*="race"]').first().attr('href') || '';
   return {
+    raceId: (/(?:race_id=|\/race\/)(\d{12})/.exec(raceHref) || [])[1] || '',
     date: `${date[1]}-${date[2].padStart(2, '0')}-${date[3].padStart(2, '0')}`,
     venue,
     race: clean(raceEl.find('a').first().text() || raceEl.text()) || '',
@@ -290,8 +297,9 @@ export function parsePast(html) {
     }
     if (!umaban) return;
     const name = clean($tr.find('.Horse02 a, .Horse02, a[href*="/horse/"]').first().text());
+    const horseId = (/\/horse\/(\w+)/.exec($tr.find('a[href*="/horse/"]').first().attr('href') || '') || [])[1];
     const runs = $tr.find('td.Past, td.Rest, td[class*="Past"]').map((_, td) => parsePastCell($, td)).get().filter(Boolean).slice(0, 5);
-    out[umaban] = { name, past: runs };
+    out[umaban] = { name, horseId, past: runs };
   });
   return out;
 }

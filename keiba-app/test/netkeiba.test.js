@@ -36,6 +36,7 @@ test('出馬表', () => {
   const [a, b, c] = r.entries;
   assert.deepEqual([a.waku, a.umaban, a.name, a.sexAge, a.weight, a.jockey, a.trainer, a.bodyWeight, a.odds, a.ninki],
     [1, 1, 'サンプルアロー', '牡2', 56, 'ルメール', '木村', '480(+4)', 2.8, 1]);
+  assert.equal(a.horseId, '2024100001');
   assert.equal(b.odds, null);
   assert.equal(b.ninki, null);
   assert.equal(c.scratched, true);
@@ -68,9 +69,11 @@ test('近5走（馬柱）', async () => {
   const r = parsePast(fx('shutuba_past.html'));
   assert.deepEqual(Object.keys(r), ['1', '2']);
   assert.equal(r[1].name, 'サンプルアロー');
+  assert.equal(r[1].horseId, '2024100001');
+  assert.equal(r[2].past[0].raceId, '', 'リンクがなければ空');
   assert.equal(r[1].past.length, 2, '休養と空欄は数えない');
   assert.deepEqual(r[1].past[0], {
-    date: '2026-11-08', venue: '京都', race: 'デイリー杯2歳S', grade: 'G2', rank: 1, rankText: '1',
+    raceId: '202608050211', date: '2026-11-08', venue: '京都', race: 'デイリー杯2歳S', grade: 'G2', rank: 1, rankText: '1',
     headcount: 12, umaban: 5, ninki: 1, jockey: 'ルメール', weight: 56, course: '芝1600', time: '1:33.8', baba: '良',
     passage: '3-3', last3f: '33.9', bodyWeight: '476(+2)', winner: 'テストブレイブ', margin: '0.2',
   });

@@ -338,13 +338,28 @@ function pastDate(d) {
   const [y, m, day] = d.split('-');
   return `${y === state.info.today.slice(0, 4) ? '' : `${y.slice(2)}/`}${Number(m)}/${Number(day)}`;
 }
-function pastPanel(past) {
-  if (!past?.length) return '<div class="hr-past"><p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p></div>';
+// netkeiba の詳しいページへのリンク
+const NK = {
+  horse: (id) => `https://db.netkeiba.com/horse/${encodeURIComponent(id)}/`,
+  pedigree: (id) => `https://db.netkeiba.com/horse/ped/${encodeURIComponent(id)}/`,
+  race: (id) => `https://db.netkeiba.com/race/${encodeURIComponent(id)}/`,
+  search: 'https://db.netkeiba.com/?pid=horse_top',
+};
+const ext = (href, text, cls = '') => `<a class="ext ${cls}" href="${esc(href)}" target="_blank" rel="noopener">${text}<span aria-hidden="true">↗</span></a>`;
+
+function horseLinks(e) {
+  return `<div class="pr-links">${e.horseId
+    ? `${ext(NK.horse(e.horseId), '全成績・プロフィール')}${ext(NK.pedigree(e.horseId), '血統')}`
+    : ext(NK.search, 'netkeiba で馬を探す')}</div>`;
+}
+
+function pastPanel(past, e) {
+  if (!past?.length) return `<div class="hr-past"><p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p>${horseLinks(e)}</div>`;
   return `<div class="hr-past">${past.map((p, i) => `
     <div class="pr">
       <span class="pr-rank ${rankClass(p)}"><b>${esc(p.rankText || '-')}</b>${p.rank ? '<small>着</small>' : ''}</span>
       <div class="pr-body">
-        <div class="pr-l1"><span class="pr-when">${i === 0 ? '前走' : `${i + 1}走前`}</span><b class="one">${esc(p.race)}</b>${p.grade ? grade(p.grade) : ''}</div>
+        <div class="pr-l1"><span class="pr-when">${i === 0 ? '前走' : `${i + 1}走前`}</span>${p.raceId ? `<a class="one race-link" href="${esc(NK.race(p.raceId))}" target="_blank" rel="noopener">${esc(p.race)}</a>` : `<b class="one">${esc(p.race)}</b>`}${p.grade ? grade(p.grade) : ''}</div>
         <div class="pr-meta">${[
           `${pastDate(p.date)} ${esc(p.venue)}`, esc(p.course), p.baba && esc(p.baba),
           `${p.headcount ?? '-'}頭${p.umaban ?? '-'}番`, p.ninki && `<b>${p.ninki}人気</b>`, esc(`${p.jockey}${p.weight ? ` ${p.weight}` : ''}`),
@@ -354,7 +369,7 @@ function pastPanel(past) {
           p.winner && `${p.rank === 1 ? '2着' : '1着'} ${esc(p.winner)}${p.margin ? `（${esc(p.margin)}）` : ''}`,
         ].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</div>
       </div>
-    </div>`).join('')}</div>`;
+    </div>`).join('')}${horseLinks(e)}</div>`;
 }
 
 const MARK_CLASS = { '◎': 'm1', '○': 'm2', '▲': 'm3', '△': 'm4', '☆': 'm5', '✓': 'm6' };
@@ -425,7 +440,7 @@ function paneCard(data, draft, locked) {
       <div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>
       <button class="mark-btn ${MARK_CLASS[draft.marks[e.umaban]] || ''}" data-umaban="${e.umaban}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${e.umaban}番の印">${draft.marks[e.umaban] || ''}</button>
     </div>
-    ${openPast.has(e.umaban) ? pastPanel(e.past) : ''}`;
+    ${openPast.has(e.umaban) ? pastPanel(e.past, e) : ''}`;
   }).join('');
 
   pane.innerHTML = `
@@ -762,7 +777,7 @@ function paneResult(data) {
   pane.innerHTML = `
     <div class="card table-scroll"><h2>着順</h2>
       <table class="list"><thead><tr><th>着</th><th>番</th><th>馬名</th><th class="hide-sm">騎手</th><th>タイム</th><th class="hide-sm">着差</th><th>人気</th><th style="text-align:right">単勝</th></tr></thead>
-      <tbody>${r.order.map((o) => `<tr><td><em class="rank r${Math.min(o.rank || 4, 4)}">${esc(o.rankText || o.rank)}</em></td><td><span class="uma w${o.waku}">${o.umaban}</span></td><td class="horse">${esc(o.name)}</td>
+      <tbody>${r.order.map((o) => `<tr><td><em class="rank r${Math.min(o.rank || 4, 4)}">${esc(o.rankText || o.rank)}</em></td><td><span class="uma w${o.waku}">${o.umaban}</span></td><td class="horse">${(() => { const h = data.race.entries?.find((x) => x.umaban === o.umaban)?.horseId; return h ? `<a class="horse-link" href="${esc(NK.horse(h))}" target="_blank" rel="noopener">${esc(o.name)}</a>` : esc(o.name); })()}</td>
         <td class="hide-sm small">${esc(o.jockey || '')}</td><td class="num small">${esc(o.time || '')}</td><td class="hide-sm small">${esc(o.margin || '')}</td>
         <td class="num">${o.ninki ?? ''}</td><td class="num" style="text-align:right">${o.odds ?? ''}</td></tr>`).join('')}</tbody></table>
     </div>
