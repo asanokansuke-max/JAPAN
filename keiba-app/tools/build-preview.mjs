@@ -25,7 +25,7 @@ const js = modules.map(([name, file]) => {
 let html = read('public/index.html');
 html = html.replace('<link rel="stylesheet" href="/style.css">', `<style>\n${read('public/style.css')}\n.demo-note{background:#14532d;color:#dcfce7;font-size:13px;text-align:center;padding:4px 10px}</style>`);
 html = html.replace('<title>競馬予想ボード</title>', '<title>競馬予想ボード</title>\n<meta name="claude:search" content="仲間内で競馬の予想を共有するウェブアプリの画面プレビュー。出馬表に印を付け、買い目を組み、みんなの予想や結果、回収率ランキングを見られる。架空のデモデータで動く。">');
-html = html.replace('<main id="app">', '<div class="demo-note">画面のプレビューです。馬・レース・メンバーはすべて架空のデモデータで、保存はこのページを閉じると消えます。</div>\n<main id="app">');
+html = html.replace('<main id="app">', '<div class="demo-note">プレビュー：架空のデータ・保存はされません</div>\n<main id="app">');
 html = html.replace('<script type="module" src="/app.js"></script>', `<script type="module">\n${js}\n</script>`);
 fs.writeFileSync(out, html);
 console.log(`プレビューを書き出しました: ${out}`);
