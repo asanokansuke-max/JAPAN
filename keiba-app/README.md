@@ -60,6 +60,8 @@ GROUP_PASSCODE=好きな合言葉 npm start
 
 最初に登録した人が管理者になります（`ADMIN_NAMES` で指定も可）。データは `data/db.json` に保存されます。バックアップはこのファイルをコピーするだけです。
 
+サーバーなしで画面だけ見たいときは `node tools/build-preview.mjs` で `preview.html`（デモデータ入りの1ファイル）を書き出せます。ブラウザで開くだけで動きます。
+
 取得だけを試すとき：
 
 ```bash
