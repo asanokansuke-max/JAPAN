@@ -876,6 +876,13 @@ function paneTalk(data) {
 }
 
 // ---------- ランキング ----------
+const RANK_SORTS = [
+  ['recovery', '回収率', (r) => r.recovery ?? -1, (r) => pct(r.recovery)],
+  ['profit', '収支', (r) => r.profit, (r) => `${r.profit > 0 ? '+' : ''}${yen(r.profit)}`],
+  ['hitRate', '的中率', (r) => r.hitRate ?? -1, (r) => pct(r.hitRate)],
+  ['honmei', '◎勝率', (r) => r.honmeiWinRate ?? -1, (r) => pct(r.honmeiWinRate)],
+];
+
 async function renderRanking(period = 'all') {
   setNav('rank');
   const today = state.info.today;
@@ -883,18 +890,61 @@ async function renderRanking(period = 'all') {
   const year = today.slice(0, 4);
   const { rows } = await api(`/api/ranking?period=${encodeURIComponent(period)}`);
   const opts = [['all', '通算'], [year, `${year}年`], [month, `${Number(month.slice(5))}月`]];
-  $app.innerHTML = `
-    <div class="chips">${opts.map(([v, l]) => `<a class="chip ${v === period ? 'on' : ''}" href="#/rank/${v}">${l}</a>`).join('')}</div>
-    <div class="card"><h2>回収率ランキング</h2>
-      ${rows.length ? `<ol class="rank-list">${rows.map((r, i) => `<li class="rank-row ${i < 3 ? `top top${i + 1}` : ''}">
-        <span class="rank-no">${i + 1}</span>
-        <span class="rank-main"><b class="one">${esc(r.name)}</b>
-          <span class="rank-sub one">${r.races}R・的中${Math.round(r.hitRate ?? 0)}%・◎勝率${Math.round(r.honmeiWinRate ?? 0)}%</span></span>
-        <span class="rank-val"><b>${pct(r.recovery)}</b><small class="${r.profit > 0 ? 'plus' : 'minus'}">${r.profit > 0 ? '+' : ''}${yen(r.profit)}</small></span>
-      </li>`).join('')}</ol>`
-      : '<p class="muted">結果が確定したレースの予想がまだありません。</p>'}
-      <p class="muted small">回収率 = 払戻 ÷ 購入額。的中は買い目を入れたレースのうち払戻があった割合。◎勝率・◎複勝は◎の馬が1着・3着以内だった割合です。</p>
+  const sortKey = RANK_SORTS.some((x) => x[0] === state.rankSort) ? state.rankSort : 'recovery';
+  const [, sortLabel, sortVal, sortFmt] = RANK_SORTS.find((x) => x[0] === sortKey);
+  const sorted = [...rows].sort((a, b) => sortVal(b) - sortVal(a) || b.profit - a.profit);
+  const me = state.me.id;
+  const rp = (n) => (n == null ? '-' : `${Math.round(n)}%`);
+  const av = (r, cls = '') => `<span class="r-avatar ${cls}" style="background:${avatarColor(r.userId)}">${esc((r.name || '?').slice(0, 1))}</span>`;
+  const profitHtml = (r) => `<span class="${r.profit > 0 ? 'plus' : r.profit < 0 ? 'minus' : ''}">${r.profit > 0 ? '+' : ''}${yen(r.profit)}</span>`;
+
+  // 表彰台（2位・1位・3位の順に並べる）
+  const podium = [sorted[1], sorted[0], sorted[2]].map((r, i) => {
+    if (!r) return '<div class="pd-col empty"></div>';
+    const place = [2, 1, 3][i];
+    return `<div class="pd-col p${place} ${r.userId === me ? 'me' : ''}">
+      ${place === 1 ? '<span class="crown" aria-hidden="true"></span>' : ''}
+      ${av(r)}
+      <b class="pd-name one">${esc(r.name)}</b>
+      <span class="pd-val">${sortFmt(r)}</span>
+      <div class="pd-stand"><span>${place}</span></div>
     </div>`;
+  }).join('');
+
+  // ハイライト
+  const best = rows.filter((r) => r.bestPay > 0).sort((a, b) => b.bestPay - a.bestPay)[0];
+  const hitKing = rows.filter((r) => r.hitRaces > 0).sort((a, b) => b.hitRaces - a.hitRaces)[0];
+  const honKing = rows.filter((r) => r.honmeiWin > 0).sort((a, b) => b.honmeiWin - a.honmeiWin || (b.honmeiWinRate ?? 0) - (a.honmeiWinRate ?? 0))[0];
+  const hl = [
+    best && `<a class="hl ${payTier(best.bestPay)}" href="${best.bestRace ? `#/r/${best.bestRace.id}/all` : '#/rank'}"><small>最高払戻</small><b>${yen(best.bestPay)}</b><span class="one">${esc(best.name)}${best.bestRace ? `・${esc(best.bestRace.venue)}${best.bestRace.raceNo}R` : ''}</span></a>`,
+    hitKing && `<div class="hl"><small>的中数</small><b>${hitKing.hitRaces}<em>回</em></b><span class="one">${esc(hitKing.name)}</span></div>`,
+    honKing && `<div class="hl"><small>◎的中</small><b>${honKing.honmeiWin}<em>回</em></b><span class="one">${esc(honKing.name)}</span></div>`,
+  ].filter(Boolean);
+
+  $app.innerHTML = `
+    <div class="seg">${opts.map(([v, l]) => `<a class="${v === period ? 'on' : ''}" href="#/rank/${v}">${l}</a>`).join('')}</div>
+    ${rows.length ? `
+    <section class="card podium-card">
+      <div class="pc-head"><h2>ランキング</h2><span>${sortLabel}順</span></div>
+      <div class="podium">${podium}</div>
+    </section>
+    ${hl.length ? `<div class="hls">${hl.join('')}</div>` : ''}
+    <section class="card">
+      <div class="sort-tabs">${RANK_SORTS.map(([k, l]) => `<button class="${k === sortKey ? 'on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div>
+      <ol class="rk-list">${sorted.map((r, i) => `<li class="${r.userId === me ? 'me' : ''} ${i < 3 ? `t${i + 1}` : ''}">
+        <span class="rk-no">${i + 1}</span>
+        ${av(r)}
+        <span class="rk-main">
+          <span class="rk-top"><b class="one">${esc(r.name)}</b>${r.userId === me ? '<span class="you">あなた</span>' : ''}</span>
+          <span class="rk-bar" title="回収率"><i style="width:${Math.min(100, (r.recovery ?? 0) / 2)}%"></i><s></s></span>
+        </span>
+        <span class="rk-val"><b>${sortFmt(r)}</b><small>${sortKey === 'profit' ? `回収 ${pct(r.recovery)}` : profitHtml(r)}</small></span>
+        <span class="rk-stats"><span>${r.races}R</span><span>的中 ${rp(r.hitRate)}</span><span>◎勝 ${rp(r.honmeiWinRate)}</span><span>◎複 ${rp(r.honmeiTop3Rate)}</span></span>
+      </li>`).join('')}</ol>
+      <p class="hint">バーは回収率（縦線が100%）。回収率 = 払戻 ÷ 購入額、的中 = 買い目を入れたレースで払戻があった割合、◎勝・◎複 = ◎の馬が1着・3着以内だった割合。</p>
+    </section>`
+    : '<div class="card empty-rank"><b>まだランキングがありません</b><p class="muted">結果が確定したレースの予想がたまると表示されます。</p></div>'}`;
+  $app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { state.rankSort = b.dataset.sort; renderRanking(period); }));
 }
 
 // ---------- 管理 ----------
