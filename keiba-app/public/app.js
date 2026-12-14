@@ -42,7 +42,6 @@ function setNav(name) {
   document.getElementById('menu-btn').hidden = !me;
   document.getElementById('nav-admin').hidden = !me?.isAdmin;
   document.getElementById('page-title').textContent = PAGE_TITLE[name] || '';
-  setBack(null);
   if (me) {
     const initial = (me.name || '?').slice(0, 1);
     document.getElementById('me-initial').textContent = initial;
@@ -52,14 +51,6 @@ function setNav(name) {
   }
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === name));
   closeMenu();
-}
-
-// 詳細画面ではヘッダー左上を戻るボタンにする
-function setBack(href, label) {
-  const b = document.getElementById('back-btn');
-  b.hidden = !href;
-  document.querySelector('.topbar .brand').hidden = !!href;
-  if (href) { b.href = href; document.getElementById('back-text').textContent = label; }
 }
 
 // ---------- メニュー ----------
@@ -266,9 +257,14 @@ const MARK_ORDER = ['◎', '○', '▲', '△', '☆', '✓'];
 async function renderRace(id, tab) {
   setNav('home');
   const data = await api(`/api/races/${id}`);
+  // 同じ日・同じ競馬場の前後のレース
+  const { races: sameDay } = await api(`/api/races?date=${data.race.date}`);
+  const sameVenue = sameDay.filter((r) => r.venue === data.race.venue).sort((a, b) => a.raceNo - b.raceNo);
+  const pos = sameVenue.findIndex((r) => r.id === id);
+  const prevRace = sameVenue[pos - 1];
+  const nextRace = sameVenue[pos + 1];
   const { race, started } = data;
   document.getElementById('page-title').textContent = `${race.venue}${race.raceNo}R`;
-  setBack(`#/d/${race.date}`, `${fmtDate(race.date)} ${race.venue}`);
   const mine = data.predictions.find((p) => p.user.id === state.me.id);
   const draft = {
     marks: { ...(mine?.marks || {}) },
@@ -285,6 +281,14 @@ async function renderRace(id, tab) {
       : race.postAt ? `<span class="status">${countdown(race.postAt)}（${fmtDateTime(race.postAt)}締切）</span>` : '';
 
   $app.innerHTML = `
+    <nav class="subnav" aria-label="レースの移動">
+      <a class="back-pill" href="#/d/${race.date}"><span aria-hidden="true">‹</span>${fmtDate(race.date)} ${esc(race.venue)}</a>
+      <span class="race-step">
+        ${prevRace ? `<a href="#/r/${prevRace.id}" aria-label="前のレース">‹ ${prevRace.raceNo}R</a>` : '<span class="off">‹</span>'}
+        <b>${race.raceNo}R</b>
+        ${nextRace ? `<a href="#/r/${nextRace.id}" aria-label="次のレース">${nextRace.raceNo}R ›</a>` : '<span class="off">›</span>'}
+      </span>
+    </nav>
     <div class="card race-head hero ${gradeRank(race.grade) <= 3 ? `hero-${esc(race.grade)}` : ''}">
       <a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a>
       ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>

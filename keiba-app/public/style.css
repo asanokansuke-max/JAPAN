@@ -567,12 +567,18 @@ table.entries { table-layout: fixed; }
   color: var(--green-d); background: var(--card); box-shadow: var(--shadow); }
 .day-arrow.off { opacity: .3; pointer-events: none; }
 
-/* ---------- 戻るボタン（ヘッダー左上） ---------- */
-.back-btn { display: inline-flex; align-items: center; gap: 4px; height: 42px; padding: 0 16px 0 10px; border-radius: 999px; text-decoration: none;
-  background: var(--green); color: #fff; font-weight: 800; font-size: 15px; box-shadow: 0 3px 0 var(--green-d); white-space: nowrap; flex: none; }
-.back-btn[hidden], .brand[hidden] { display: none; }
-.back-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--green-d); }
-.back-arrow { font-size: 26px; line-height: 1; margin-top: -3px; }
+/* ---------- ヘッダーの下の移動バー（戻る・前後のレース） ---------- */
+.subnav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0 12px; }
+.back-pill { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px 0 12px; border-radius: 999px; text-decoration: none;
+  background: var(--card); box-shadow: var(--shadow); font-weight: 800; font-size: 14px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.back-pill span { font-size: 24px; line-height: 1; margin-top: -3px; color: var(--green); }
+.back-pill:hover { color: var(--green-d); }
+.race-step { display: inline-flex; align-items: center; height: 40px; padding: 3px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); flex: none; }
+.race-step a, .race-step .off { display: grid; place-items: center; height: 34px; min-width: 34px; padding: 0 10px; border-radius: 999px; text-decoration: none;
+  font-size: 13px; font-weight: 800; color: var(--green-d); }
+.race-step a:hover { background: var(--soft); }
+.race-step .off { color: var(--line); padding: 0 8px; }
+.race-step b { padding: 0 8px; font-size: 14px; }
 .src-link { float: right; font-size: 12px; font-weight: 800; text-decoration: none; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.22); color: inherit; position: relative; z-index: 1; }
 .hero-G1 .src-link { background: rgba(43,29,0,.12); }
 
