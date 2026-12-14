@@ -686,6 +686,10 @@ function openWizard(entries, draft, onAdd) {
     }
 
     const last = w.step === list.length - 1;
+    // 同じステップ内の選択では、スクロール位置をそのまま保つ
+    const sameStep = box.dataset.step === `${w.step}:${st.id}`;
+    const keepTop = sameStep ? box.querySelector('.sheet-body')?.scrollTop ?? 0 : 0;
+    box.dataset.step = `${w.step}:${st.id}`;
     box.innerHTML = `
       <div class="sheet-head">
         <button class="icon-btn" id="w-close" aria-label="閉じる">×</button>
@@ -698,7 +702,7 @@ function openWizard(entries, draft, onAdd) {
         <button class="btn" id="w-back">${w.step === 0 ? 'やめる' : '← 戻る'}</button>
         <button class="btn ${last ? 'accent' : 'primary'} grow" id="w-next" ${valid(st) ? '' : 'disabled'}>${last ? `買い目に追加（${yen(pts * w.amount)}）` : '次へ →'}</button>
       </div>`;
-    box.querySelector('.sheet-body').scrollTop = 0;
+    box.querySelector('.sheet-body').scrollTop = keepTop;
 
     const go = (d) => { w.step += d; render(); };
     box.querySelector('#w-close').onclick = close;
