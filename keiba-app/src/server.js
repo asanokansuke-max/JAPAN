@@ -9,6 +9,7 @@ import { judgePrediction, ranking } from './stats.js';
 import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
 import { todayJst } from './time.js';
+import { summarizeRace, summarizeDates } from './summary.js';
 
 load();
 const SECRET = secret();
@@ -96,20 +97,11 @@ const isStarted = (race) => race.postAt && Date.now() >= new Date(race.postAt).g
 function raceSummary(r, userId) {
   const db = getDb();
   const preds = Object.values(db.predictions).filter((p) => p.raceId === r.id);
-  return {
-    id: r.id, date: r.date, venue: r.venue, raceNo: r.raceNo, name: r.name, grade: r.grade,
-    course: r.course, startTime: r.startTime, postAt: r.postAt, headcount: r.headcount,
-    hasEntries: !!r.entries?.length, hasResult: !!r.result?.confirmed,
-    winner: r.result?.order?.find((o) => o.rank === 1)?.name || null,
-    predictionCount: preds.length, mine: preds.some((p) => p.userId === userId),
-    comments: db.comments.filter((c) => c.raceId === r.id).length,
-  };
+  return summarizeRace(r, preds, userId, db.comments.filter((c) => c.raceId === r.id).length);
 }
 
 app.get('/api/dates', auth, (req, res) => {
-  const counts = {};
-  for (const r of Object.values(getDb().races)) if (r.date) counts[r.date] = (counts[r.date] || 0) + 1;
-  res.json({ dates: Object.entries(counts).sort().map(([date, count]) => ({ date, count })) });
+  res.json({ dates: summarizeDates(Object.values(getDb().races)) });
 });
 
 app.get('/api/races', auth, (req, res) => {

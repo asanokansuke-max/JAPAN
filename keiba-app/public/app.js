@@ -98,6 +98,33 @@ function renderLogin() {
 }
 
 // ---------- 開催日・レース一覧 ----------
+const GRADE_RANK = { G1: 1, G2: 2, G3: 3, L: 4 };
+const gradeRank = (g) => GRADE_RANK[g] || 9;
+
+// 払戻の金額で色分け（100円あたり）
+function payTier(pay) {
+  if (pay == null) return '';
+  if (pay >= 10000) return 'p4';
+  if (pay >= 5000) return 'p3';
+  if (pay >= 1000) return 'p2';
+  return 'p1';
+}
+const payHtml = (pay) => `<span class="pay ${payTier(pay)}">${yen(pay)}</span>${pay >= 10000 ? '<span class="man">万馬券</span>' : ''}`;
+
+function countdown(iso) {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return '発走済み';
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return `締切まであと${m}分`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `締切まであと${h}時間${m % 60}分`;
+  return `締切まであと${Math.floor(h / 24)}日`;
+}
+
+// 開いている競馬場（ページを移っても覚えておく）
+const openVenues = new Set((() => { try { return JSON.parse(sessionStorage.getItem('openVenues') || '[]'); } catch { return []; } })());
+const rememberVenues = () => { try { sessionStorage.setItem('openVenues', JSON.stringify([...openVenues])); } catch { /* 保存できなくても動く */ } };
+
 async function renderHome(date) {
   setNav('home');
   const { dates } = await api('/api/dates');
@@ -107,29 +134,60 @@ async function renderHome(date) {
   }
   const { races } = await api(`/api/races?date=${date}`);
   const venues = [...new Set(races.map((r) => r.venue))];
+  const graded = races.filter((r) => gradeRank(r.grade) <= 3).sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || a.raceNo - b.raceNo);
 
-  const dateChips = dates.slice(-30).map((d) => `<a class="chip ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''}" href="#/d/${d.date}">${fmtDate(d.date)}</a>`).join('');
+  const dateChips = dates.slice(-30).map((d) => `<a class="chip ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''}" href="#/d/${d.date}">${fmtDate(d.date)}${d.top ? ` <span class="grade ${esc(d.top.grade)}">${esc(d.top.grade)}</span>` : ''}</a>`).join('');
   $app.innerHTML = `
     <div class="chips" id="dates">${dateChips || '<span class="muted small">まだレース情報がありません</span>'}</div>
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
-    ${venues.map((v) => `
-      <section class="card venue">
-        <h2><span class="venue-name">${esc(v)}</span> <span class="muted small">${fmtDate(date)}</span></h2>
-        <div class="races">
-          ${races.filter((r) => r.venue === v).map(raceItem).join('')}
-        </div>
-      </section>`).join('')}`;
+    ${graded.length ? `<div class="features">${graded.map(featureCard).join('')}</div>` : ''}
+    ${venues.map((v) => {
+      const list = races.filter((r) => r.venue === v);
+      const main = [...list].sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || b.raceNo - a.raceNo).find((r) => r.raceNo === 11 || r.grade) || list.at(-1);
+      const mine = list.filter((r) => r.mine).length;
+      const done = list.filter((r) => r.hasResult).length;
+      const key = `${date}:${v}`;
+      return `<details class="card venue" data-key="${esc(key)}" ${openVenues.has(key) ? 'open' : ''}>
+        <summary>
+          <span class="venue-name">${esc(v)}</span>
+          <span class="v-info">
+            <span class="v-sub">${list[0].kai ? `${list[0].kai}回${esc(v)}${list[0].day}日目 ・ ` : ''}${done === list.length ? '全R確定' : done ? `${done}/${list.length}R確定` : `${list.length}R`}</span>
+            ${main ? `<span class="v-main">${main.raceNo}R ${grade(main.grade)}${esc(main.name)}</span>` : ''}
+          </span>
+          <span class="v-mine ${mine ? 'on' : ''}">予想<b>${mine}</b>/${list.length}</span>
+          <span class="chev" aria-hidden="true"></span>
+        </summary>
+        <div class="races">${list.map(raceItem).join('')}</div>
+      </details>`;
+    }).join('')}`;
   document.querySelector('#dates .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  $app.querySelectorAll('details.venue').forEach((d) => {
+    d.addEventListener('toggle', () => { if (d.open) openVenues.add(d.dataset.key); else openVenues.delete(d.dataset.key); rememberVenues(); });
+  });
+}
+
+function featureCard(r) {
+  const foot = r.hasResult
+    ? `<span>1着 <b>${esc(r.winner || '')}</b></span>${r.topPay ? `<span class="f-pay">3連単 ${payHtml(r.topPay)}</span>` : ''}`
+    : `<span class="f-count">${r.postAt ? countdown(r.postAt) : ''}</span>${r.favorite ? `<span>1番人気 <b>${esc(r.favorite)}</b></span>` : ''}`;
+  return `<a class="feature g-${esc(r.grade)}" href="#/r/${r.id}">
+    <div class="f-top"><span class="f-grade">${esc(r.grade)}</span><span>${esc(r.venue)}${r.raceNo}R ・ ${esc(r.startTime || '')}発走 ・ ${esc(r.course || '')}${r.headcount ? ` ${r.headcount}頭` : ''}</span></div>
+    <div class="f-name">${esc(r.name)}</div>
+    <div class="f-foot">${foot}</div>
+    <div class="f-cta"><span>${r.predictionCount ? `${r.predictionCount}人が予想中` : 'まだ誰も予想していません'}</span>
+      <span class="f-btn">${r.hasResult ? '結果を見る' : r.mine ? '予想を見直す' : '予想する'} →</span></div>
+  </a>`;
 }
 
 function raceItem(r) {
   const badges = [];
   if (r.mine) badges.push('<span class="badge mine">予想済</span>');
   if (r.predictionCount) badges.push(`<span class="badge">${r.predictionCount}人</span>`);
-  if (r.hasResult) badges.push('<span class="badge done">確定</span>');
-  return `<a class="race-item" href="#/r/${r.id}">
+  if (r.hasResult && r.topPay) badges.push(`<span class="badge pay-badge ${payTier(r.topPay)}">${yen(r.topPay)}</span>`);
+  else if (r.hasResult) badges.push('<span class="badge done">確定</span>');
+  return `<a class="race-item ${gradeRank(r.grade) <= 3 ? `ri-${esc(r.grade)}` : ''}" href="#/r/${r.id}">
     <div class="race-no">${r.raceNo}R</div>
-    <div style="min-width:0">
+    <div>
       <div class="race-name">${grade(r.grade)}${esc(r.name)}</div>
       <div class="race-meta">${esc(r.startTime || '')} ${esc(r.course || '')}${r.headcount ? ` ${r.headcount}頭` : ''}${r.winner ? ` ／ 1着 ${esc(r.winner)}` : ''}</div>
     </div>
@@ -157,23 +215,23 @@ async function renderRace(id, tab) {
   const status = race.result?.confirmed
     ? '<span class="status closed">確定</span>'
     : started ? '<span class="status closed">発走済み・結果待ち</span>'
-      : race.postAt ? `<span class="status">締切 ${fmtDateTime(race.postAt)}（発走時刻）</span>` : '';
+      : race.postAt ? `<span class="status">${countdown(race.postAt)}（${fmtDateTime(race.postAt)}締切）</span>` : '';
 
   $app.innerHTML = `
-    <div class="card race-head hero">
+    <div class="card race-head hero ${gradeRank(race.grade) <= 3 ? `hero-${esc(race.grade)}` : ''}">
       <div class="row"><a href="#/d/${race.date}" class="back">← ${fmtDate(race.date)} ${esc(race.venue)}</a><span class="spacer"></span>
         <a class="back" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a></div>
-      <h1>${esc(race.venue)}${race.raceNo}R ${grade(race.grade)}${esc(race.name)}</h1>
+      ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>
       <div class="sub">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, race.weather && `天候:${race.weather}`, race.baba && `馬場:${race.baba}`].filter(Boolean).map(esc).join(' ／ ')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
       ${status}
       ${race.oddsUpdatedAt ? `<div class="muted small">オッズ更新 ${fmtDateTime(race.oddsUpdatedAt)}</div>` : ''}
     </div>
-    <div class="tabs" id="tabs">
-      <button data-tab="card">出馬表・予想</button>
-      <button data-tab="all">みんなの予想 (${data.predictions.length + data.hiddenCount})</button>
+    <div class="tabs" id="tabs" style="--n:${race.result?.order?.length ? 4 : 3}">
+      <button data-tab="card">出馬表</button>
+      <button data-tab="all">みんな<span class="cnt">${data.predictions.length + data.hiddenCount}</span></button>
       ${race.result?.order?.length ? '<button data-tab="result">結果</button>' : ''}
-      <button data-tab="talk">コメント (${data.comments.length})</button>
+      <button data-tab="talk">コメント<span class="cnt">${data.comments.length}</span></button>
     </div>
     <div id="pane"></div>`;
 
@@ -189,7 +247,7 @@ async function renderRace(id, tab) {
     panes[t]();
     history.replaceState(null, '', `#/r/${id}/${t}`);
   };
-  document.getElementById('tabs').onclick = (ev) => { if (ev.target.dataset.tab) show(ev.target.dataset.tab); };
+  document.getElementById('tabs').onclick = (ev) => { const t = ev.target.closest('[data-tab]')?.dataset.tab; if (t) show(t); };
   show(tab);
 
   if (!entries.length && tab === 'card') {
@@ -405,7 +463,7 @@ function paneAll(data) {
         <div class="pred-marks">${marks.map(([n, m]) => `<span>${mk(m)}<b class="num">${n}</b> ${esc(nameOf(n))}${rankOf(n) ? ` <em class="rank r${Math.min(rankOf(n), 4)}">${rankOf(n)}着</em>` : ''}</span>`).join('')}</div>
         ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><div class="t-main"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span><b>${esc(t.label.replace(/^\S+\s/, ''))}</b>
           <div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
-          <span class="num small">${t.points}点×${t.amount}円${t.ret > 0 ? ` → <b>${yen(t.ret)}</b>` : ''}</span></li>`).join('')}</ul>` : ''}
+          <span class="num small">${t.points}点×${t.amount}円${t.ret > 0 ? ` → <span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
         ${p.comment ? `<div class="comment-text">${esc(p.comment)}</div>` : ''}
       </div>`;
     }).join('') : '<p class="muted">まだ見られる予想がありません。</p>'}
@@ -418,6 +476,7 @@ function paneResult(data) {
   const r = data.race.result;
   const pane = document.getElementById('pane');
   const ordered = (t) => t === 'umatan' || t === 'sanrentan';
+  const wakuOf = (n) => r.order.find((o) => o.umaban === n)?.waku || data.race.entries?.find((e) => e.umaban === n)?.waku || '';
   pane.innerHTML = `
     <div class="card table-scroll"><h2>着順</h2>
       <table class="list"><thead><tr><th>着</th><th>番</th><th>馬名</th><th class="hide-sm">騎手</th><th>タイム</th><th class="hide-sm">着差</th><th>人気</th><th style="text-align:right">単勝</th></tr></thead>
@@ -426,9 +485,15 @@ function paneResult(data) {
         <td class="num">${o.ninki ?? ''}</td><td class="num" style="text-align:right">${o.odds ?? ''}</td></tr>`).join('')}</tbody></table>
     </div>
     ${Object.keys(r.payouts || {}).length ? `<div class="card"><h2>払戻</h2>
-      <table class="list"><tbody>${Object.entries(r.payouts).map(([t, list]) => list.map((p, i) => `<tr>
-        <td>${i === 0 ? PAY_LABEL[t] : ''}</td><td class="num">${p.combo.join(ordered(t) ? '→' : '-')}</td>
-        <td class="num" style="text-align:right">${yen(p.pay)}</td><td class="muted small">${p.ninki ? `${p.ninki}人気` : ''}</td></tr>`).join('')).join('')}</tbody></table>
+      <div class="payouts">${Object.entries(r.payouts).map(([t, list]) => `
+        <div class="pay-row bt-${t} ${list.some((p) => p.pay >= 10000) ? 'is-man' : ''}">
+          <span class="bt">${PAY_LABEL[t]}</span>
+          <div class="pay-list">${list.map((p) => `<div class="pay-item">
+            <span class="combo">${p.combo.map((n) => `<span class="uma w${t === 'wakuren' ? n : wakuOf(n)}">${n}</span>`).join(`<i>${ordered(t) ? '→' : '-'}</i>`)}</span>
+            <span class="pay-amt">${payHtml(p.pay)}</span>
+            <span class="muted small">${p.ninki ? `${p.ninki}人気` : ''}</span></div>`).join('')}</div>
+        </div>`).join('')}</div>
+      <p class="hint pay-legend"><span class="pay p2">1,000円〜</span><span class="pay p3">5,000円〜</span><span class="pay p4">10,000円〜（万馬券）</span></p>
     </div>` : '<div class="notice">払戻はまだ確定していません。</div>'}`;
 }
 

@@ -11,9 +11,9 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 // 小さなバンドラー: import/export を書き換えて1つのスクリプトにまとめる
 const modules = [
   ['time', 'src/time.js'], ['bets', 'src/bets.js'], ['stats', 'src/stats.js'],
-  ['demo', 'src/demo-data.js'], ['mock', 'tools/mock-api.js'], ['app', 'public/app.js'],
+  ['demo', 'src/demo-data.js'], ['summary', 'src/summary.js'], ['mock', 'tools/mock-api.js'], ['app', 'public/app.js'],
 ];
-const byFile = { 'time.js': 'time', 'bets.js': 'bets', 'stats.js': 'stats', 'demo-data.js': 'demo' };
+const byFile = { 'time.js': 'time', 'bets.js': 'bets', 'stats.js': 'stats', 'demo-data.js': 'demo', 'summary.js': 'summary' };
 const js = modules.map(([name, file]) => {
   let src = read(file);
   const exported = [];
