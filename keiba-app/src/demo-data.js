@@ -138,7 +138,17 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       db.predictions[`${race.id}:${u.id}`] = { raceId: race.id, userId: u.id, marks, tickets, comment: rnd() < 0.5 ? pick(COMMENTS) : '', updatedAt: nowIso };
     }
     if (race.raceNo === 11) {
-      db.comments.push({ id: newId(), raceId: race.id, userId: users[1].id, text: 'パドックで2番がいい雰囲気でした', createdAt: nowIso });
+      const at = (min) => new Date(Date.parse(race.postAt) + min * 60000).toISOString();
+      const past = race.postAt < nowIso;
+      const talk = [
+        [-95, 0, '朝から雨上がりで馬場は少し重そう'],
+        [-40, 1, '【パドック】2番がいい雰囲気でした'],
+        [-38, 1, '毛ヅヤぴかぴか'],
+        [-30, 2, 'マジか、ちょっと買い足そうかな'],
+        [-12, 0, '【オッズ】1番人気だいぶ売れてきたね'],
+        ...(past ? [[4, 2, 'うおー差し届かず！'], [6, 1, '【感想】直線しびれた。また来週！']] : []),
+      ];
+      for (const [min, ui, text] of talk) db.comments.push({ id: newId(), raceId: race.id, userId: users[ui].id, text, createdAt: at(min) });
     }
   }
   return db;

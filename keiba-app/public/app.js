@@ -853,28 +853,88 @@ function paneResult(data) {
     </div>` : '<div class="notice">払戻はまだ確定していません。</div>'}`;
 }
 
+const TALK_TAGS = ['パドック', '返し馬', '馬場', 'オッズ', '感想'];
+
 function paneTalk(data) {
   const pane = document.getElementById('pane');
-  pane.innerHTML = `<div class="card">
-    <ul class="comments">${data.comments.map((c) => `<li><div class="row"><span class="who">${esc(c.user?.name)}</span>
-      <span class="muted small">${fmtDateTime(c.createdAt)}</span><span class="spacer"></span>
-      ${c.userId === state.me.id || state.me.isAdmin ? `<button class="btn small" data-del="${c.id}">削除</button>` : ''}</div>
-      <div style="white-space:pre-wrap">${esc(c.text)}</div></li>`).join('') || '<li class="muted small">まだコメントがありません</li>'}</ul>
-    <form id="cform"><textarea name="text" maxlength="500" placeholder="パドック・返し馬の気配、レースの感想など" required></textarea>
-      <div class="row" style="margin-top:8px"><span class="spacer"></span><button class="btn primary">投稿</button></div></form>
+  const { race } = data;
+  const me = state.me.id;
+  const post = race.postAt ? Date.parse(race.postAt) : null;
+  const list = [...data.comments].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const jst = (iso, o) => new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', ...o });
+  const hm = (iso) => jst(iso, { hour: 'numeric', minute: '2-digit' });
+  const md = (iso) => jst(iso, { month: 'numeric', day: 'numeric', weekday: 'short' });
+
+  let html = '';
+  let prevUser = null; let prevDay = null; let passedPost = false;
+  for (const c of list) {
+    const t = Date.parse(c.createdAt);
+    const day = md(c.createdAt);
+    if (day !== prevDay) { html += `<li class="tk-sep"><span>${day}</span></li>`; prevDay = day; prevUser = null; }
+    if (post && !passedPost && t >= post) { html += '<li class="tk-sep post"><span>発走</span></li>'; passedPost = true; prevUser = null; }
+    const mine = c.userId === me;
+    const cont = prevUser === c.userId;
+    const m = /^【(.+?)】\s*/.exec(c.text);
+    const text = m ? c.text.slice(m[0].length) : c.text;
+    html += `<li class="tk ${mine ? 'mine' : ''} ${cont ? 'cont' : ''}">
+      ${mine ? '' : `<span class="tk-av" style="background:${avatarColor(c.userId)}">${cont ? '' : esc((c.user?.name || '?').slice(0, 1))}</span>`}
+      <div class="tk-body">
+        ${cont || mine ? '' : `<b class="tk-name">${esc(c.user?.name)}</b>`}
+        <div class="tk-row">
+          <div class="tk-bubble" ${mine || state.me.isAdmin ? 'data-can-del' : ''}>${m ? `<span class="tk-tag">${esc(m[1])}</span>` : ''}${esc(text)}</div>
+          <span class="tk-meta">${mine || state.me.isAdmin ? `<button class="tk-del" data-del="${c.id}" aria-label="削除">削除</button>` : ''}<time>${hm(c.createdAt)}</time></span>
+        </div>
+      </div>
+    </li>`;
+    prevUser = c.userId;
+  }
+
+  pane.innerHTML = `<div class="card talk">
+    ${list.length ? `<ul class="tk-list">${html}</ul>`
+      : '<div class="tk-empty"><span class="tk-empty-ico" aria-hidden="true"></span><b>まだコメントがありません</b><small>パドックの気配や馬場のこと、気軽にどうぞ</small></div>'}
+    <form id="cform" class="tk-form">
+      <div class="tk-tags">${TALK_TAGS.map((x) => `<button type="button" data-tag="${x}">${x}</button>`).join('')}</div>
+      <div class="tk-input">
+        <span class="tk-tag-sel" hidden></span>
+        <textarea name="text" maxlength="500" rows="1" placeholder="コメントを書く" required></textarea>
+        <button class="tk-send" aria-label="送信" disabled><svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 20.5 21 12 3 3.5l2.5 7L15 12l-9.5 1.5z" fill="currentColor"/></svg></button>
+      </div>
+    </form>
   </div>`;
-  document.getElementById('cform').onsubmit = async (ev) => {
+
+  const form = document.getElementById('cform');
+  const ta = form.text; const send = form.querySelector('.tk-send'); const tagSel = form.querySelector('.tk-tag-sel');
+  let tag = '';
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`; send.disabled = !ta.value.trim(); };
+  ta.addEventListener('input', fit);
+  form.querySelectorAll('[data-tag]').forEach((b) => b.addEventListener('click', () => {
+    tag = tag === b.dataset.tag ? '' : b.dataset.tag;
+    form.querySelectorAll('[data-tag]').forEach((x) => x.classList.toggle('on', x.dataset.tag === tag));
+    tagSel.hidden = !tag; tagSel.textContent = tag;
+    ta.focus();
+  }));
+  form.onsubmit = async (ev) => {
     ev.preventDefault();
+    if (!ta.value.trim()) return;
+    send.disabled = true;
     try {
-      await api(`/api/races/${data.race.id}/comments`, { method: 'POST', body: { text: ev.target.text.value } });
-      renderRace(data.race.id, 'talk');
-    } catch (e) { toast(e.message); }
+      await api(`/api/races/${race.id}/comments`, { method: 'POST', body: { text: (tag ? `【${tag}】` : '') + ta.value.trim() } });
+      await renderRace(race.id, 'talk');
+      const last = document.querySelector('.tk-list li:last-child');
+      last?.scrollIntoView({ block: 'center' });
+    } catch (e) { toast(e.message); send.disabled = false; }
   };
+  // 吹き出しをタップすると削除ボタンが出る
+  pane.querySelectorAll('[data-can-del]').forEach((el) => el.addEventListener('click', () => {
+    const li = el.closest('.tk');
+    pane.querySelectorAll('.tk.sel').forEach((x) => x !== li && x.classList.remove('sel'));
+    li.classList.toggle('sel');
+  }));
   pane.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('このコメントを削除しますか？')) return;
       await api(`/api/comments/${b.dataset.del}`, { method: 'DELETE' });
-      renderRace(data.race.id, 'talk');
+      renderRace(race.id, 'talk');
     };
   });
 }
