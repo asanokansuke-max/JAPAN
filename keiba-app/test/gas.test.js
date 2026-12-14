@@ -93,6 +93,11 @@ test('GAS 版: 初期設定→登録→取得→予想→結果→ランキン�
   assert.ok(!/[^\w$]require\(/.test(code), 'require( が残っている');
   const html = fs.readFileSync(`${dist}/index.html`, 'utf8');
   assert.ok(!/<script[^>]+src=/.test(html), '画面は1ファイルに埋め込まれている');
+  // HtmlService は "//" から行末までを消すので、埋め込んだスクリプトに "//" が残っていてはいけない
+  for (const [, js] of html.matchAll(/<script>\n([\s\S]*?)\n<\/script>/g)) {
+    assert.ok(!js.includes('//'), `スクリプトに // が残っている: ${js.slice(js.indexOf('//') - 40, js.indexOf('//') + 20)}`);
+    assert.ok(!js.includes('<!--'), 'スクリプトに <!-- が残っている');
+  }
 
   const env = fakeGoogle();
   const ctx = vm.createContext({ ...env.g });

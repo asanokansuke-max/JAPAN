@@ -52,9 +52,15 @@ export async function build({ quiet = false } = {}) {
   const css = (await esbuild.transform(fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8'), { loader: 'css', minify: true })).code;
   html = html.replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${css}</style>`);
   html = html.replace('<p class="drawer-foot" id="drawer-foot">競馬予想ボード</p>', '<p class="drawer-foot" id="drawer-foot">競馬予想ボード（GAS 版）</p>');
-  // HtmlService はスクリプト中の "</script" を嫌うので逃がす
-  const js = client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-  const boot = (await esbuild.transform(fs.readFileSync(path.join(here, 'client', 'boot.js'), 'utf8'), { minify: true, target: 'es5' })).code;
+  // HtmlService はスクリプト中の "</script" を嫌い、さらに "//" から行末までをコメントとして消してしまう
+  // （文字列の中の https:// でも消される）。どちらも JS では同じ意味になる書き方に置き換える。
+  const safe = async (code) => {
+    const out = code.replace(/<\/script/gi, '<\\/script').replace(/\/\//g, '\\/\\/');
+    await esbuild.transform(out, { loader: 'js' }); // 置き換え後も JS として正しいか確かめる
+    return out;
+  };
+  const js = await safe(client.outputFiles[0].text);
+  const boot = await safe((await esbuild.transform(fs.readFileSync(path.join(here, 'client', 'boot.js'), 'utf8'), { minify: true, target: 'es5' })).code);
   html = html.replace(/<script type="module" src="\/app\.js"><\/script>/, () => `<script>\n${boot}\n</script>\n<script>\n${js}\n</script>`);
   if (!html.includes('KB_API')) throw new Error('index.html への埋め込みに失敗しました');
   fs.writeFileSync(path.join(dist, 'index.html'), html);
