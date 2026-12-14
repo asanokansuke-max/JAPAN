@@ -28,6 +28,9 @@
       kb.errors.length ? '画面のエラー: ' + kb.errors.join(' / ') : '画面のエラー: なし',
       '端末: ' + navigator.userAgent,
     ].filter(Boolean);
+    if (!kb.started && /EOF|end of input|Unexpected end/i.test(kb.errors.join(' '))) {
+      lines.unshift('→ index.html が途中で切れています。貼り付け用ページの「コピー」で全体をコピーして、index に貼り直してください。', '');
+    }
     show(lines.concat(['サーバーに直接問い合わせ中…']));
     try {
       google.script.run

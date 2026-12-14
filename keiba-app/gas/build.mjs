@@ -25,7 +25,7 @@ export async function build({ quiet = false } = {}) {
     absWorkingDir: root, bundle: true, write: false, format: 'iife', globalName: 'KB', platform: 'neutral',
     mainFields: ['module', 'main'], conditions: ['import', 'default'],
     target: 'es2019', alias: { cheerio: 'cheerio/slim' }, plugins: [gasConfig],
-    legalComments: 'none', logLevel: 'error',
+    minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'error',
   });
   const stubs = ['doGet', 'api', 'tick', 'setup', 'stopAutoFetch']
     .map((f) => `function ${f}(a) { return KB.${f}(a); }`).join('\n');
@@ -44,17 +44,17 @@ export async function build({ quiet = false } = {}) {
 
   const client = await esbuild.build({
     entryPoints: [path.join(here, 'client', 'main.js')],
-    absWorkingDir: root, bundle: true, write: false, format: 'iife', target: 'es2019',
+    absWorkingDir: root, bundle: true, write: false, format: 'iife', target: 'es2019', minify: true, legalComments: 'none', charset: 'utf8',
     plugins: [{ name: 'lib-bets', setup(b) { b.onResolve({ filter: /^\/lib\/bets\.js$/ }, () => ({ path: path.join(root, 'src', 'bets.js') })); } }],
     logLevel: 'error',
   });
   let html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
-  const css = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
+  const css = (await esbuild.transform(fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8'), { loader: 'css', minify: true })).code;
   html = html.replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${css}</style>`);
   html = html.replace('<p class="drawer-foot" id="drawer-foot">競馬予想ボード</p>', '<p class="drawer-foot" id="drawer-foot">競馬予想ボード（GAS 版）</p>');
   // HtmlService はスクリプト中の "</script" を嫌うので逃がす
   const js = client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-  const boot = fs.readFileSync(path.join(here, 'client', 'boot.js'), 'utf8');
+  const boot = (await esbuild.transform(fs.readFileSync(path.join(here, 'client', 'boot.js'), 'utf8'), { minify: true, target: 'es5' })).code;
   html = html.replace(/<script type="module" src="\/app\.js"><\/script>/, () => `<script>\n${boot}\n</script>\n<script>\n${js}\n</script>`);
   if (!html.includes('KB_API')) throw new Error('index.html への埋め込みに失敗しました');
   fs.writeFileSync(path.join(dist, 'index.html'), html);
