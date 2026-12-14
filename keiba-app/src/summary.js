@@ -31,11 +31,11 @@ export function summarizeDates(races) {
 
 export const gradeRank = (g) => GRADE_RANK[g] || 9;
 
-// トップ画面のデータ: 日付バー（1週間先まで）・選んだ日のレース・この先の大レース（別枠）
+// トップ画面のデータ: 日付バー（取れている日すべて）・選んだ日のレース・この先の大レース（別枠）
 // summarize(r) はレースを一覧用に要約する関数
 export function buildHome(all, qDate, today, summarize) {
   const weekEnd = addDays(today, 6);
-  const dates = summarizeDates(all.filter((r) => r.date && r.date <= weekEnd));
+  const dates = summarizeDates(all);
   const date = String(qDate || dates.find((d) => d.date >= today)?.date || dates.at(-1)?.date || today);
   const races = all.filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)).map(summarize);
   // G1 はこの先すべて、G2・G3 は1週間より先のもの（登録馬が出ているレースだけ）

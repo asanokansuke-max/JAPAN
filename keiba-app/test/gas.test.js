@@ -276,8 +276,8 @@ test('GAS 版: レース一覧に未掲載の先の開催は、前の開催か�
   ctx.tick();
   ctx.tick();
   const home = call('GET', `/api/home?date=${target}`, null, token).data;
-  // 12/26 は1週間より先なので日付バーには出さず、「この先の大レース」の別枠に出す
-  assert.ok(!home.dates.some((d) => d.date === target));
+  // 12/26 は日付バーにも、「この先の大レース」の別枠にも出す
+  assert.ok(home.dates.some((d) => d.date === target));
   const top = call('GET', '/api/home?date=2026-12-20', null, token).data;
   assert.ok(top.ahead.some((r) => r.date === target && r.grade === 'G1' && r.id.slice(8, 10) === '05'), '別枠に出る');
   // （偽ページは前の開催の出馬表も 12/26 と名乗るので、推測した5日目のレースだけを数える）

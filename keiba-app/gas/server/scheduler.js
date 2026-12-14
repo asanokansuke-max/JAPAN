@@ -201,7 +201,8 @@ export function planJobs(core, now = Date.now()) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
     }
   }
-  const prio = { result: 0, odds: 1, shutuba: 2, probe: 3, past: 4, list: 5, lookahead: 6 };
+  // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
+  const prio = { lookahead: -1, result: 0, odds: 1, probe: 2, shutuba: 3, past: 4, list: 5 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
