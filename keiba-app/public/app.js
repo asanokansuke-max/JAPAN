@@ -14,7 +14,8 @@ const fmtDate = (d) => {
   return `${x.getMonth() + 1}/${x.getDate()}(${WEEK[x.getDay()]})`;
 };
 const fmtDateTime = (iso) => new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-const grade = (g) => (g ? `<span class="grade ${esc(g)}">${esc(g)}</span>` : '');
+const gradeCls = (g) => ({ '3勝': 'C3', '2勝': 'C2', '1勝': 'C1' }[g] || String(g).replace('J・', ''));
+const grade = (g) => (g ? `<span class="grade ${esc(gradeCls(g))}">${esc(g)}</span>` : '');
 
 function toast(msg) {
   const t = document.getElementById('toast');

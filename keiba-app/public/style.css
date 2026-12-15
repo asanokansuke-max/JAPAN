@@ -89,9 +89,10 @@ label.field span { display: block; font-size: 13px; color: var(--muted); margin-
 .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--soft); white-space: nowrap; }
 .badge.mine { background: var(--green); color: #fff; }
 .badge.done { background: var(--yellow); color: #3b2f00; }
-.grade { display: inline-block; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #fff; vertical-align: 2px; margin-right: 5px; }
+.grade { display: inline-block; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #fff; background: #64748b; vertical-align: 2px; margin-right: 5px; }
 .grade.G1 { background: #2f6bff; } .grade.G2 { background: #ff3b6b; } .grade.G3 { background: #12b76a; }
 .grade.L, .grade.OP { background: #64748b; }
+.grade.C3 { background: #7c5cff; } .grade.C2 { background: #0e8fc7; } .grade.C1 { background: #8a7a62; }
 
 /* レース詳細の見出し */
 .hero { background: var(--green); color: #fff; position: relative; overflow: hidden; }
