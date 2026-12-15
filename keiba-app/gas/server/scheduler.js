@@ -14,7 +14,7 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
-import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
+import { urls, parseJockeyName, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
 import { aiPredict, AI_USER } from '../../src/ai.js';
 import { jraUrls, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
 
@@ -96,6 +96,17 @@ export function fetchShutuba(id) {
   const hasOdds = r.entries?.some((e) => e.odds);
   applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba', ...(hasOdds ? { oddsUpdatedAt: nowIso() } : {}) } : r);
   return !!hasOdds;
+}
+
+// ---------- 騎手のフルネーム（一度調べたらずっと覚える） ----------
+export function fetchJockey(id) {
+  const name = parseJockeyName(fetchText(urls.jockey(id)));
+  withLock((core) => {
+    core.meta.jockeys ||= {};
+    core.meta.jockeys[id] = name || '';
+    core.meta.jockeyQueue = (core.meta.jockeyQueue || []).filter((x) => x !== id);
+  });
+  return !!name;
 }
 
 // ---------- AI予想 ----------
@@ -192,6 +203,10 @@ function applyShutuba(id, r) {
       }
       file.entries = r.entries;
       writeRaceFile(core, id, file);
+      // 騎手のフルネームを調べる順番待ちに入れる
+      const jk = (core.meta.jockeys ||= {});
+      const q = (core.meta.jockeyQueue ||= []);
+      for (const e of r.entries) if (e.jockeyId && !(e.jockeyId in jk) && !q.includes(e.jockeyId)) q.push(e.jockeyId);
     }
     const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
     deriveFromEntries(lite, file.entries);
@@ -276,6 +291,7 @@ export function planJobs(core, now = Date.now()) {
   // JRA 公式の特別レース登録馬（2週間先くらいまで）
   if (age(core.meta.jraAt) > 12 * HOUR) jobs.push({ kind: 'jraIndex' });
   for (const id of Object.keys(core.meta.jra || {})) jobs.push({ kind: 'jra', id });
+  for (const id of (core.meta.jockeyQueue || []).slice(0, 6)) jobs.push({ kind: 'jockey', id });
   for (const [id, date] of Object.entries(core.meta.probe || {})) {
     if (date >= today) jobs.push({ kind: 'probe', id, date });
   }
@@ -308,7 +324,7 @@ export function planJobs(core, now = Date.now()) {
     }
   }
   // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
-  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, shutuba: 3, past: 4, list: 5 };
+  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, shutuba: 3, past: 4, list: 5, jockey: 6 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -321,6 +337,7 @@ export function runJob(job) {
   if (job.kind === 'ai') return runAi(job.id);
   if (job.kind === 'jraIndex') return fetchJraIndex();
   if (job.kind === 'jra') return fetchJraRace(job.id);
+  if (job.kind === 'jockey') return fetchJockey(job.id);
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
   if (job.kind === 'result') return fetchResult(job.id);
@@ -334,6 +351,7 @@ function markFailed(job, message) {
     if (job.kind === 'probe') delete core.meta.probe[job.id];
     if (job.kind === 'jraIndex') core.meta.jraAt = new Date(Date.now() - 10 * HOUR).toISOString();
     if (job.kind === 'jra' && core.meta.jra) delete core.meta.jra[job.id];
+    if (job.kind === 'jockey') { (core.meta.jockeys ||= {})[job.id] = ''; core.meta.jockeyQueue = (core.meta.jockeyQueue || []).filter((x) => x !== job.id); }
     const r = core.races[job.id];
     if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
     if (!r) return;

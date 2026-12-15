@@ -12,6 +12,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
 
   const A = ['サクラ', 'ミライ', 'ハヤテ', 'ソラノ', 'ヒカリ', 'カゼノ', 'ユメノ', 'ホシノ', 'アオイ', 'キタノ', 'シロガネ', 'アカツキ'];
   const B = ['アロー', 'ブレイブ', 'キセキ', 'スター', 'ダンサー', 'クラウン', 'ウイング', 'ハート', 'ロード', 'ソング', 'ジェット', 'ルビー'];
+  const GIVEN = ['翔太', '健一', '大輔', '優斗', '拓海'];
   const JOCKEYS = ['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本', '中村', '小林', '加藤', '吉田', '山田', '松本', '井上'];
   const TRAINERS = ['森', '池田', '橋本', '石川', '山崎', '阿部', '前田', '藤田'];
 
@@ -29,6 +30,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
         bodyWeight: `${440 + Math.floor(rnd() * 70)}(${pick(['+2', '-4', '0', '+6', '-2'])})`,
         strength: rnd(),
       });
+      { const last = entries.at(-1); last.jockeyFull = `${last.jockey}${GIVEN[JOCKEYS.indexOf(last.jockey) % GIVEN.length]}`; }
     }
     const ranked = [...entries].sort((a, b) => b.strength - a.strength);
     ranked.forEach((e, i) => { e.ninki = i + 1; e.odds = Math.round((1.8 + i * i * 0.9 + rnd() * 2) * 10) / 10; });

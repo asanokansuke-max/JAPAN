@@ -24,6 +24,7 @@ export const urls = {
   horse: (horseId) => `https://db.netkeiba.com/horse/${horseId}/`,
   pedigree: (horseId) => `https://db.netkeiba.com/horse/ped/${horseId}/`,
   pastRace: (raceId) => `https://db.netkeiba.com/race/${raceId}/`,
+  jockey: (id) => `https://db.netkeiba.com/jockey/${id}/`,
   page: (id) => `${BASE}/race/shutuba.html?race_id=${id}`,
 };
 
@@ -493,4 +494,21 @@ export function pastFor(data, e) {
   if (byNum && (!byNum.name || byNum.name === e.name)) return byNum;
   const list = Object.values(data);
   return (e.horseId && list.find((v) => v.horseId === e.horseId)) || list.find((v) => v.name === e.name) || null;
+}
+
+// ---------- 騎手のフルネーム（db.netkeiba.com/jockey/ID/） ----------
+// 見出し（h1）か <title> から名前を読む。「(英字名)」や「 | netkeiba」などは落とす
+export function parseJockeyName(html) {
+  const $ = cheerio.load(html);
+  const pick = (t) => clean(String(t || '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/\s*[|｜].*$/, '')
+    .replace(/の(騎手)?(成績|プロフィール|データ).*$/, '')
+    .replace(/騎手$/, ''));
+  for (const sel of ['.db_head_name h1', '.Name h1', 'h1']) {
+    const t = pick($(sel).first().text());
+    if (t && t.length <= 20 && !/netkeiba|競馬/.test(t)) return t;
+  }
+  const t = pick($('title').text());
+  return t && t.length <= 20 && !/netkeiba|競馬/.test(t) ? t : null;
 }

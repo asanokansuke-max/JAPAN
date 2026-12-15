@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseRaceList, parseShutuba, parseOdds, parseResult, parseRaceId } from '../src/sources/netkeiba.js';
+import { parseJockeyName, parseRaceList, parseShutuba, parseOdds, parseResult, parseRaceId } from '../src/sources/netkeiba.js';
 
 const fx = (f) => fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 
@@ -135,4 +135,10 @@ test('出馬表: 発売前の「予想オッズ」を読み、人気はオッズ
   const r = parseShutuba(html, '202609050611');
   assert.equal(r.oddsKind, 'yoso');
   assert.deepEqual(r.entries.map((e) => [e.name, e.odds, e.ninki, e.umaban]).slice(0, 2), [['サンプルアロー', 4.5, 2, null], ['テストブレイブ', 2.1, 1, null]]);
+});
+
+test('騎手のフルネーム', () => {
+  assert.equal(parseJockeyName('<html><head><title>C.ルメール | 騎手データ - netkeiba</title></head><body><div class="db_head_name"><h1>クリストフ・ルメール (Christophe Lemaire)</h1></div></body></html>'), 'クリストフ・ルメール');
+  assert.equal(parseJockeyName('<title>川田将雅の騎手成績 | 競馬データベース - netkeiba</title>'), '川田将雅');
+  assert.equal(parseJockeyName('<html><body>not found</body></html>'), null);
 });

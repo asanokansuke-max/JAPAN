@@ -115,7 +115,9 @@ function fullRace(core, id) {
   const lite = core.races[id];
   if (!lite) return null;
   const file = readRaceFile(core, id) || {};
-  return { ...lite, entries: file.entries || [], result: file.result || lite.result };
+  const jk = core.meta?.jockeys || {};
+  const entries = (file.entries || []).map((e) => (e.jockeyId && jk[e.jockeyId] ? { ...e, jockeyFull: jk[e.jockeyId] } : e));
+  return { ...lite, entries, result: file.result || lite.result };
 }
 
 on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {

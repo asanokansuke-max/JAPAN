@@ -818,10 +818,10 @@ function jockeyPanel(e) {
   return `<div class="jk">
     <span class="jk-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M5 21c.5-4.2 3.3-7 7-7s6.5 2.8 7 7"/><path d="M8.5 5.6C9.3 3.9 10.6 3 12 3s2.7.9 3.5 2.6"/></svg></span>
     <div class="jk-main">
-      <div class="jk-name"><b>${esc(e.jockey)}</b>${changed ? `<span class="tag-chg">乗り替わり</span><small>前走 ${esc(e.past[0].jockey)}</small>` : ''}</div>
+      <div class="jk-name"><b>${esc(e.jockeyFull || e.jockey)}</b>${changed ? `<span class="tag-chg">乗り替わり</span><small>前走 ${esc(e.past[0].jockey)}</small>` : ''}</div>
       ${record ? `<small>${record}</small>` : ''}
     </div>
-    <div class="jk-links">${e.jockeyId ? ext(`https://db.netkeiba.com/jockey/${encodeURIComponent(e.jockeyId)}/`, '騎手の成績') : ''}${ytLink(`${jockeyKey(e.jockey)} 騎手`, '騎手の映像')}</div>
+    <div class="jk-links">${e.jockeyId ? ext(`https://db.netkeiba.com/jockey/${encodeURIComponent(e.jockeyId)}/`, '騎手の成績') : ''}${ytLink(`${jockeyKey(e.jockeyFull || e.jockey)} 騎手`, '騎手の映像')}</div>
   </div>`;
 }
 
@@ -934,7 +934,7 @@ function paneCard(data, draft, locked) {
       ${e.umaban != null ? `<div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>` : '<div class="hr-num w0 tbd"><span class="hr-waku">枠順</span><b>未定</b></div>'}
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
-        <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
+        <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockeyFull || e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
         <div class="hr-foot">${formChips(e.past)}${am ? `<span class="ai-mk" title="AI予想の印">AI${am}</span>` : ''}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
       ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${fmtOdds(e.odds)}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
