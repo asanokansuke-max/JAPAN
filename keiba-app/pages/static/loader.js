@@ -1,0 +1,43 @@
+// GitHub Pages 版の起動: GAS の URL を決めてから本体（app.js）を読む
+(function () {
+  var KEY = 'keiba-board-gas-url';
+  var OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* 保存できない端末 */ } }
+
+  // ?gas=URL 付きで開くと覚える（仲間に送るリンク用）
+  var m = /[?&]gas=([^&#]+)/.exec(location.search);
+  if (m) {
+    var q = decodeURIComponent(m[1]);
+    if (OK.test(q)) set(q);
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+
+  var url = window.KB_GAS_URL || get();
+  if (url) {
+    window.KB_GAS_URL = url;
+    var s = document.createElement('script');
+    s.src = 'app.js?v=' + (window.KB_BUILD || '');
+    document.body.appendChild(s);
+    return;
+  }
+
+  var app = document.getElementById('app');
+  app.innerHTML = '<form class="card login" id="gas-setup">'
+    + '<h1>🏇 競馬予想ボード</h1>'
+    + '<p class="muted small">はじめに、GAS の Web アプリの URL を入れてください（https://script.google.com/macros/s/……/exec）。一度入れれば、この端末では次から不要です。</p>'
+    + '<label>GAS の URL<input name="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" required></label>'
+    + '<p class="muted small" id="gas-err"></p>'
+    + '<button class="btn primary block">はじめる</button></form>';
+  document.getElementById('gas-setup').onsubmit = function (ev) {
+    ev.preventDefault();
+    var v = ev.target.url.value.trim();
+    if (!OK.test(v)) { document.getElementById('gas-err').textContent = 'URL の形が違います。GAS の「デプロイを管理」に出ている、/exec で終わる URL をコピーしてください。'; return; }
+    set(v);
+    location.reload();
+  };
+})();

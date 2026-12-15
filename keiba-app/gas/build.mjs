@@ -27,7 +27,7 @@ export async function build({ quiet = false } = {}) {
     target: 'es2019', alias: { cheerio: 'cheerio/slim' }, plugins: [gasConfig],
     minify: true, legalComments: 'none', charset: 'utf8', logLevel: 'error',
   });
-  const stubs = ['doGet', 'api', 'tick', 'setup', 'stopAutoFetch']
+  const stubs = ['doGet', 'doPost', 'api', 'tick', 'setup', 'stopAutoFetch']
     .map((f) => `function ${f}(a) { return KB.${f}(a); }`).join('\n');
   // GAS には atob が無い（HTML の文字参照の表を読むのに使われる）
   const polyfill = `var atob = typeof atob === 'function' ? atob : function (s) {

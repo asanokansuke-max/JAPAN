@@ -89,6 +89,10 @@ export function fakeGoogle() {
       deleteTrigger() {},
       newTrigger(fn) { const self = this; return { timeBased: () => ({ everyMinutes: () => ({ create: () => self.triggers.push({ getHandlerFunction: () => fn }) }) }) }; },
     },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (text) => { const o = { text, mime: null, setMimeType: (m) => { o.mime = m; return o; } }; return o; },
+    },
     HtmlService: { createHtmlOutputFromFile: () => { const o = { setTitle: () => o, addMetaTag: () => o, setFaviconUrl: () => o }; return o; } },
   };
   return { g, props, cache, files, fetched, opts };
@@ -131,6 +135,10 @@ test('GAS 版: 初期設定→登録→取得→予想→結果→ランキン�
   assert.equal(call('GET', '/api/me', null, ta).data.user.name, 'たろう');
   assert.equal(call('GET', '/api/me', null, `${ta}x`).data.user, null, '改ざんしたトークンは通らない');
   assert.equal(call('GET', '/api/races?date=2026-12-20').status, 401);
+  // GitHub Pages の画面からは doPost で同じ API を呼ぶ
+  const post = ctx.doPost({ postData: { contents: JSON.stringify({ method: 'GET', path: '/api/me', body: null, token: ta }) } });
+  assert.equal(post.mime, 'application/json');
+  assert.equal(JSON.parse(post.text).data.user.name, 'たろう');
   assert.equal(call('GET', '/api/admin/status', null, b.token).status, 403);
 
   // 自動取得: 1回目で7日分の一覧を取る（＋先の大レースを探す準備）

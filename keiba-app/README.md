@@ -52,6 +52,16 @@ HTML の解析（`parse*` 関数）はネットワークに触れない純粋関
 
 サーバーなしで、Google ドライブにデータを置いて動かせます。入れ方は [gas/README.md](gas/README.md) を見てください。
 
+## GitHub Pages に画面を置いて、アプリのように使う
+
+画面（HTML・CSS・JS・アイコン）だけを GitHub Pages に置き、データの取得と保存は GAS の Web アプリ（`doPost`）に任せる形です。
+iPad・iPhone では「ホーム画面に追加」すると、上の帯の無い全画面のアプリとして開けます。
+
+- 組み立て: `node pages/build.mjs <書き出し先>`（GAS の URL を埋め込むなら `GAS_URL=https://script.google.com/macros/s/…/exec node pages/build.mjs <書き出し先>`）
+- 書き出し先に `config.js` がすでにあれば上書きしません（GitHub 上で URL を書き込んだものを残すため）。
+- URL を埋め込まない場合は、初めて開いたときに画面で入力します。`?gas=<URL>` 付きのリンクで開くと入力を省けます。
+- GAS 側は Code.js を入れ直して「新バージョン」でデプロイするだけです（`doPost` が増えています）。
+
 ## 動かし方（Node.js）
 
 Node.js 20 以上が必要です。

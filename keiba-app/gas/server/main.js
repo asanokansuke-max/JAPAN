@@ -15,6 +15,12 @@ export function api(req) {
   return JSON.stringify(handle(typeof req === 'string' ? JSON.parse(req) : req));
 }
 
+/** GitHub Pages など別の場所に置いた画面から呼ばれる（本文は JSON 文字列。text/plain で送ると事前確認なしで届く） */
+export function doPost(e) {
+  const out = api((e && e.postData && e.postData.contents) || '{}');
+  return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+}
+
 export function tick() {
   return runTick();
 }
