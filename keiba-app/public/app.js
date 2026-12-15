@@ -1599,6 +1599,7 @@ function paneResult(data) {
       <tbody>${r.order.map((o) => `<tr><td><em class="rank r${Math.min(o.rank || 4, 4)}">${esc(o.rankText || o.rank)}</em></td><td><span class="uma w${o.waku}">${o.umaban}</span></td><td class="horse">${(() => { const h = data.race.entries?.find((x) => x.umaban === o.umaban)?.horseId; return h ? `<a class="horse-link" href="${esc(NK.horse(h))}" target="_blank" rel="noopener">${esc(o.name)}</a>` : esc(o.name); })()}</td>
         <td class="hide-sm small">${esc(o.jockey || '')}</td><td class="num small">${esc(o.time || '')}</td><td class="hide-sm small">${esc(o.margin || '')}</td>
         <td class="num">${o.ninki ?? ''}</td><td class="num" style="text-align:right">${o.odds ?? ''}</td></tr>`).join('')}</tbody></table>
+      ${r.source === 'jra' ? '<p class="hint">JRA公式の結果ページから取得しました。</p>' : ''}
     </div>
     ${Object.keys(r.payouts || {}).length ? `<div class="card"><h2>払戻</h2>
       <div class="payouts">${Object.entries(r.payouts).map(([t, list]) => `

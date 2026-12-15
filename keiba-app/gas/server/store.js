@@ -165,6 +165,7 @@ export function compactResult(result) {
   return {
     confirmed: !!result.confirmed,
     fetchedAt: result.fetchedAt,
+    source: result.source,
     payouts: result.payouts,
     order: (result.order || []).map((o) => ({ rank: o.rank, umaban: o.umaban, name: o.name })),
   };

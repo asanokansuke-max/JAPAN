@@ -3,7 +3,7 @@
 //  - 出馬表    : 1週間以内のレースを、当日は2時間・3日以内は6時間・それより先（出走予定馬）は12時間ごと
 //  - 近5走     : 出馬表が出たら1日1回
 //  - オッズ    : 当日 7:30 から1時間ごと、発走3時間前からは10分ごと
-//  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
+//  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）。netkeiba で取れなければ JRA 公式の結果ページ
 //  - AI予想    : 当日、発走30分前から（オッズが出ていれば）仲間の1人として予想を出す
 //  - JRA公式   : 「特別レース登録馬」を12時間ごと。netkeiba に出走予定馬が無い特別レースを埋める
 // ネットへの取得はロックの外で行い、反映するときだけロックを取る。
@@ -17,7 +17,7 @@ import { migrateMarks } from '../../src/bets.js';
 import { API_VERSION } from '../../src/bets.js';
 import { urls, parseJockeyName, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
 import { aiPredict, AI_USER } from '../../src/ai.js';
-import { jraUrls, jraAccessUrl, parseJraLinks, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
+import { jraUrls, jraAccessUrl, parseJraLinks, parseJraResult, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -301,20 +301,64 @@ export function fetchPast(id) {
   });
 }
 
+// JRA 公式のレース結果ページの cname（覚えていなければ、結果の開催選択→その日のページから探す）
+function jraResultCname(id, date) {
+  const known = loadCore().races[id]?.jraResult;
+  if (known) return known;
+  const idx = parseJraLinks(fetchJra(jraUrls.resultIndexCname));
+  let found = idx.results;
+  if (!found[id]) {
+    for (const d of idx.days.filter((x) => x.date === date)) {
+      found = { ...found, ...parseJraLinks(fetchJra(d.cname)).results };
+      if (found[id]) break;
+    }
+  }
+  if (Object.keys(found).length) {
+    withLock((core) => { for (const [rid, c] of Object.entries(found)) if (core.races[rid]) core.races[rid].jraResult = c; });
+  }
+  return found[id] || null;
+}
+
+// netkeiba の結果ページ → だめなら JRA 公式の結果ページ
+//   netkeiba が普通に動いていれば、発走20分後までは JRA を見に行かない（確定の遅れくらいは待つ）
+function readResult(id, lite) {
+  let nk = null;
+  let nkError = null;
+  try { nk = parseResult(fetchText(urls.result(id))); } catch (e) { nkError = e; }
+  if (nk?.confirmed) return { ...nk, source: 'netkeiba' };
+  const post = lite?.postAt ? Date.parse(lite.postAt) : null;
+  if (nk && post && Date.now() < post + 20 * MIN) return { ...nk, source: 'netkeiba' };
+  const date = lite?.date;
+  let jra = null;
+  let jraError = null;
+  try {
+    const cname = jraResultCname(id, date);
+    if (cname) jra = parseJraResult(fetchJra(cname));
+  } catch (e) { jraError = e; }
+  if (jra?.order.length && (jra.confirmed || !nk?.order.length)) return { ...jra, source: 'jra' };
+  if (nk) return { ...nk, source: 'netkeiba' };
+  if (jra) return { ...jra, source: 'jra' };
+  throw nkError || jraError || new Error('結果ページが読めない');
+}
+
 export function fetchResult(id) {
-  const res = parseResult(fetchText(urls.result(id)));
+  const res = readResult(id, loadCore().races[id]);
   return withLock((core) => {
     const lite = core.races[id];
     if (!lite) return false;
     lite.resultTries = (lite.resultTries || 0) + 1;
     lite.resultTriedAt = nowIso();
     if (res.order.length) {
-      const result = { ...res, fetchedAt: nowIso() };
       const file = readRaceFile(core, id) || { id };
+      // JRA の結果には単勝オッズの列がないので、最後に取ったオッズで埋める
+      for (const o of res.order) {
+        if (o.odds == null) o.odds = (file.entries || []).find((e) => e.umaban === o.umaban)?.odds ?? null;
+      }
+      const result = { ...res, fetchedAt: nowIso() };
       file.result = result;
       writeRaceFile(core, id, file);
       lite.result = compactResult(result);
-      if (res.confirmed) addFetchLog(core, 'info', `${lite.venue || ''}${lite.raceNo || ''}R ${lite.name || id} の結果・払戻を取得`);
+      if (res.confirmed) addFetchLog(core, 'info', `${lite.venue || ''}${lite.raceNo || ''}R ${lite.name || id} の結果・払戻を取得${res.source === 'jra' ? '（JRA公式から）' : ''}`);
     }
     return !!res.confirmed;
   });

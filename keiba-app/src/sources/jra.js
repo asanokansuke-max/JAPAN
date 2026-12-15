@@ -126,3 +126,59 @@ export function parseJraEntryRace(html, id) {
     entries,
   };
 }
+
+// ---------- レース結果（pw01sde10…）----------
+// netkeiba の parseResult と同じ形 { order, payouts, confirmed } を返す
+const JRA_PAYOUT = {
+  単勝: 'tansho', 複勝: 'fukusho', 枠連: 'wakuren', 馬連: 'umaren', ワイド: 'wide',
+  馬単: 'umatan', '3連複': 'sanrenpuku', '3連単': 'sanrentan',
+};
+const JRA_PICKS = { tansho: 1, fukusho: 1, wakuren: 2, umaren: 2, wide: 2, umatan: 2, sanrenpuku: 3, sanrentan: 3 };
+const num = (s) => { const n = Number(String(s || '').replace(/[,，\s円]/g, '')); return Number.isFinite(n) && String(s || '').trim() !== '' ? n : null; };
+// 全角数字 → 半角
+const half = (s) => String(s || '').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+
+export function parseJraResult(html) {
+  const $ = cheerio.load(html || '');
+  const order = [];
+  $('table tbody tr').each((_, tr) => {
+    const $tr = $(tr);
+    const $place = $tr.children('td.place');
+    if (!$place.length) return;
+    const umaban = num(clean($tr.children('td.num').text()));
+    if (!umaban) return;
+    const rankText = clean($place.text());
+    const wm = /枠(\d)/.exec($tr.children('td.waku').find('img').attr('alt') || '');
+    order.push({
+      rank: /^\d+$/.test(rankText) ? Number(rankText) : null, rankText,
+      waku: wm ? Number(wm[1]) : null, umaban,
+      name: clean($tr.children('td.horse').find('a').first().text() || $tr.children('td.horse').text()),
+      jockey: clean($tr.children('td.jockey').text()), time: clean($tr.children('td.time').text()),
+      margin: half(clean($tr.children('td.margin').text())),
+      ninki: num(clean($tr.children('td.pop').text())), odds: null,
+      last3f: clean($tr.children('td.f_time').text()),
+    });
+  });
+
+  const payouts = {};
+  $('.refund_area dl').each((_, dl) => {
+    const $dl = $(dl);
+    const type = JRA_PAYOUT[clean($dl.children('dt').text()).replace(/\s/g, '')];
+    if (!type) return;
+    const k = JRA_PICKS[type];
+    $dl.find('.line').each((__, line) => {
+      const $l = $(line);
+      const combo = (clean($l.find('.num').first().text()).match(/\d+/g) || []).map(Number);
+      const pay = num(clean($l.find('.yen').first().text()));
+      const ninki = num((/(\d+)/.exec(clean($l.find('.pop').first().text())) || [])[1]);
+      if (combo.length === k && pay) (payouts[type] ||= []).push({ combo, pay, ninki });
+    });
+  });
+
+  // 単勝の払戻から1着馬の単勝オッズは分かる
+  for (const p of payouts.tansho || []) {
+    const o = order.find((x) => x.umaban === p.combo[0]);
+    if (o) o.odds = p.pay / 100;
+  }
+  return { order, payouts, confirmed: order.length > 0 && Object.keys(payouts).length > 0 };
+}

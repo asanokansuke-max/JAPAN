@@ -14,7 +14,7 @@ export function fakeGoogle() {
   const cache = new Map();
   const files = new Map();
   const fetched = [];
-  const opts = { predraw: false, predrawDate: null, jra: false };
+  const opts = { predraw: false, predrawDate: null, jra: false, nkResultDown: false };
   let seq = 0;
   const makeFile = (name, content) => {
     const id = `f${++seq}`;
@@ -37,6 +37,10 @@ export function fakeGoogle() {
       const cname = o?.payload?.cname || '';
       if (cname.startsWith('pw03trl00')) return sjis('jra_entry_index.html');
       if (cname.startsWith('pw03tde000605081120261227')) return sjis('jra_entry_race.html');
+      // 結果の開催選択 → 開催日のページ → レースの結果ページ（race_id 202609050411）
+      if (cname.startsWith('pw01sli00')) return '<a onclick="doAction(\'/JRADB/accessS.html\', \'pw01srl10092026050420261220/A1\')">阪神</a>';
+      if (cname.startsWith('pw01srl10')) return '<a onclick="doAction(\'/JRADB/accessS.html\', \'pw01sde1009202605041120261220/B2\')">11R</a>';
+      if (cname.startsWith('pw01sde1009202605041120261220')) return sjis('jra_result_race.html');
       return null;
     }
     if (url.includes('race_list_sub')) return url.includes('20261220') ? fx('race_list.html') : '<html><body></body></html>';
@@ -50,7 +54,7 @@ export function fakeGoogle() {
       return fx('shutuba.html');
     }
     if (url.includes('api_get_jra_odds')) return fx('odds.json');
-    if (url.includes('result.html')) return fx('result.html');
+    if (url.includes('result.html')) return opts.nkResultDown ? null : fx('result.html');
     return null;
   };
   const g = {
@@ -393,6 +397,37 @@ test('GAS 版: みんなが押せる「オッズ更新」（1分に1回まで）
   const r2 = call('POST', `/api/races/${id}/odds`, null, token);
   assert.equal(r2.data.skipped, true, '続けて押しても取りに行かない');
   assert.equal(call('POST', '/api/races/000000000000/odds', null, token).status, 404);
+});
+
+test('GAS 版: netkeiba の結果が読めないときは JRA 公式の結果ページから取る', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const admin = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  const id = '202609050411';
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, admin);
+  call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, admin);
+  env.opts.nkResultDown = true;
+  env.opts.jra = true;
+  env.fetched.length = 0;
+  const rr = call('POST', '/api/admin/fetch', { kind: 'result', id }, admin); assert.equal(rr.status, 200, JSON.stringify(rr) + env.fetched.join(' '));
+  assert.ok(env.fetched.some((u) => u.includes('result.html')), 'まず netkeiba を見る');
+  assert.ok(env.fetched.some((u) => u.includes('#pw01sde1009202605041120261220')), 'だめなら JRA の結果ページ');
+  const r = call('GET', `/api/races/${id}`, null, admin).data.race.result;
+  assert.equal(r.confirmed, true);
+  assert.equal(r.source, 'jra');
+  assert.equal(r.order[0].umaban, 10);
+  assert.deepEqual(r.payouts.sanrentan, [{ combo: [10, 9, 16], pay: 39270, ninki: 109 }]);
+  assert.equal(r.payouts.fukusho.length, 3);
+  const st = call('GET', '/api/admin/status', null, admin).data;
+  assert.ok(st.log.some((l) => /JRA公式から/.test(l.message)));
+  // 2回目は覚えた cname で直接取りに行く（開催選択は見ない）
+  env.fetched.length = 0;
+  call('POST', '/api/admin/fetch', { kind: 'result', id }, admin);
+  assert.ok(!env.fetched.some((u) => u.includes('#pw01sli00')));
 });
 
 test('GAS 版: リアクションと AI予想', async () => {

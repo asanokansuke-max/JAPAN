@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../src/sources/jra.js';
+import { parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, parseJraResult } from '../src/sources/jra.js';
 
 const sjis = (f) => new TextDecoder('shift_jis').decode(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 
@@ -51,4 +51,21 @@ test('JRA の出馬表・結果のページから各レースの cname を拾う
   assert.equal(r.cards['202606050301'], undefined);
   assert.equal(jraAccessUrl('pw01sli00/AF'), 'https://www.jra.go.jp/JRADB/accessS.html');
   assert.equal(jraAccessUrl('pw03trl00/29'), 'https://www.jra.go.jp/JRADB/accessT.html');
+});
+
+test('JRA レース結果: 着順と払戻を netkeiba と同じ形で読む', () => {
+  const r = parseJraResult(sjis('jra_result_race.html'));
+  assert.equal(r.confirmed, true);
+  assert.equal(r.order.length, 16);
+  assert.deepEqual(r.order[0], { rank: 1, rankText: '1', waku: 5, umaban: 10, name: 'エコロレーヴ', jockey: 'T.マーカンド', time: '1:08.9', margin: '', ninki: 3, odds: 4.8, last3f: '35.8' });
+  assert.equal(r.order[1].margin, '3');
+  const stop = r.order.find((o) => o.rankText === '中止');
+  assert.equal(stop.rank, null);
+  assert.deepEqual(r.payouts.tansho, [{ combo: [10], pay: 480, ninki: 3 }]);
+  assert.equal(r.payouts.fukusho.length, 3);
+  assert.equal(r.payouts.wide.length, 3);
+  assert.deepEqual(r.payouts.wakuren, [{ combo: [5, 5], pay: 1530, ninki: 6 }]);
+  assert.deepEqual(r.payouts.umatan, [{ combo: [10, 9], pay: 2340, ninki: 7 }]);
+  assert.deepEqual(r.payouts.sanrenpuku, [{ combo: [9, 10, 16], pay: 11370, ninki: 31 }]);
+  assert.equal(parseJraResult('<html></html>').confirmed, false);
 });
