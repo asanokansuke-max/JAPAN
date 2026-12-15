@@ -48,6 +48,11 @@ test('オッズ', () => {
   const o = parseOdds(fx('odds.json'));
   assert.deepEqual(o.odds[1], { odds: 2.6, ninki: 1 });
   assert.deepEqual(o.odds[3], { odds: null, ninki: 0 });
+  // 発売前の予想オッズ（status: yoso）と、JSON でない返事
+  const y = parseOdds({ status: 'yoso', data: { odds: { 1: { '01': ['3.4', '', '2'], '02': ['1.9', '', '1'] } } } });
+  assert.equal(y.status, 'yoso');
+  assert.deepEqual(y.odds[2], { odds: 1.9, ninki: 1 });
+  assert.equal(parseOdds('<html>'), null);
 });
 
 test('結果と払戻', () => {

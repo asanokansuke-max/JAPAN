@@ -493,7 +493,7 @@
         <select name="kind" style="width:auto"><option value="all">出馬表+オッズ+近5走+結果</option><option value="shutuba">出馬表</option><option value="odds">オッズ</option><option value="result">結果</option><option value="past">近5走</option></select>
         <button class="btn">取得</button></form>
     </div>
-    ${window.KB_API?`<div class="card"><h2>出走予定馬の確認</h2>
+    ${window.KB_API?`<div class="card"><h2>netkeiba の確認（出走予定馬・予想オッズ）</h2>
       <p class="muted small">netkeiba から何が返ってきているかを調べます（保存はしません）。結果をコピーして送ってください。</p>
       <form id="f-probe" class="row"><input type="date" name="date" value="${xa(k.info.today)}" style="width:auto"><button class="btn">調べる</button></form>
       <div id="probe-out"></div></div>`:""}

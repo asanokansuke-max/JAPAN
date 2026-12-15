@@ -205,14 +205,16 @@ function applyShutuba(id, r) {
 }
 
 export function fetchOdds(id) {
-  const o = parseOdds(fetchText(urls.odds(id)));
+  const has = (x) => x && Object.values(x.odds).some((v) => v.odds);
+  let o = parseOdds(fetchText(urls.odds(id, 'init')));
+  if (!has(o)) o = parseOdds(fetchText(urls.odds(id, 'update'))) || o;
   let got = false;
   withLock((core) => {
     const file = readRaceFile(core, id);
     const lite = core.races[id];
     if (lite) lite.oddsUpdatedAt = nowIso();
     if (!o || !file?.entries || !lite) return;
-    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) { lite.oddsKind = o.status === 'yoso' ? 'yoso' : 'live'; got = true; }
+    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) { lite.oddsKind = o.status === 'yoso' || lite.date > todayJst() ? 'yoso' : 'live'; got = true; }
     for (const e of file.entries) {
       const x = o.odds[e.umaban];
       // 発売前は 0.0 が返るので、予想オッズを消さない
@@ -289,8 +291,10 @@ export function planJobs(core, now = Date.now()) {
       jobs.push({ kind: 'past', id: r.id });
     }
     const post = r.postAt ? new Date(r.postAt).getTime() : null;
-    if (r.date === today && post && now < post && r.hasEntries && nowJstTime >= '07:30') {
-      const interval = post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
+    // 当日は本当のオッズ、前日（枠順確定後）は予想オッズを取りに行く
+    const isTomorrow = r.date === addDays(today, 1) && r.drawFixed;
+    if (post && now < post && r.hasEntries && ((r.date === today && nowJstTime >= '07:30') || isTomorrow)) {
+      const interval = isTomorrow ? 3 * HOUR : post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
       if (age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
     }
     // AI予想（通信なし）: 枠順が決まった前日から出し、発走が近づくほど細かく出し直す
@@ -432,6 +436,17 @@ export function probeReport(date) {
     if (page.code === 200) {
       const r = parseShutuba(page.text, id);
       out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'} / オッズあり ${r.entries.filter((e) => e.odds).length}頭${r.oddsKind === 'yoso' ? '（予想オッズ）' : ''}`);
+      // オッズのセルの中身（JS で後から入るなら空のはず）
+      const cell = /<td[^>]*(?:Popular|Odds)[^>]*>[\s\S]{0,200}?<\/td>/i.exec(page.text);
+      out.push(`オッズのセル: ${cell ? cell[0].replace(/\s+/g, ' ').slice(0, 200) : '見つからない'}`);
+    }
+    // オッズ API（発売前は予想オッズが返るか）
+    for (const action of ['init', 'update']) {
+      const ou = urls.odds(id, action);
+      const op = rawFetch(ou);
+      const parsed = op.code === 200 ? parseOdds(op.text) : null;
+      const n = parsed ? Object.values(parsed.odds).filter((v) => v.odds).length : 0;
+      out.push(`■ オッズAPI(${action}) HTTP ${op.code} / status: ${parsed?.status ?? '-'} / オッズあり ${n}頭 / 先頭: ${op.text.replace(/\s+/g, ' ').slice(0, 220)}`);
     }
   }
   // 枠順確定前のレースの近5走ページ

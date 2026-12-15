@@ -17,7 +17,8 @@ export const VENUES = {
 export const urls = {
   raceList: (yyyymmdd) => `${BASE}/top/race_list_sub.html?kaisai_date=${yyyymmdd}`,
   shutuba: (id) => `${BASE}/race/shutuba.html?race_id=${id}`,
-  odds: (id) => `${BASE}/api/api_get_jra_odds.html?race_id=${id}&type=1&action=update`,
+  // action=init は発売前でも予想オッズ（status: yoso）を返すことがある。update は発売中の差分用
+  odds: (id, action = 'init') => `${BASE}/api/api_get_jra_odds.html?race_id=${id}&type=1&action=${action}`,
   result: (id) => `${BASE}/race/result.html?race_id=${id}`,
   past: (id) => `${BASE}/race/shutuba_past.html?race_id=${id}`,
   horse: (horseId) => `https://db.netkeiba.com/horse/${horseId}/`,
@@ -211,8 +212,12 @@ export function parseShutuba(html, id) {
 
 // ---------- 単勝オッズ（JSON API） ----------
 export function parseOdds(json) {
-  const obj = typeof json === 'string' ? JSON.parse(json) : json;
-  const win = obj?.data?.odds?.['1'] || obj?.data?.odds?.[1];
+  let obj = json;
+  if (typeof json === 'string') {
+    try { obj = JSON.parse(json); } catch (e) { return null; } // 発売前などで JSON 以外が返ることがある
+  }
+  const o = obj?.data?.odds;
+  const win = o?.['1'] || o?.[1] || o?.b1 || o?.tan;
   if (!win || typeof win !== 'object') return null;
   const out = {};
   for (const [k, v] of Object.entries(win)) {
