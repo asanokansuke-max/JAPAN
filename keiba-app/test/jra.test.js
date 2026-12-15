@@ -38,3 +38,17 @@ test('JRA トップページから登録馬一覧の cname を拾う', () => {
   assert.equal(findEntryIndexCname(`<a onclick="return doAction('/JRADB/accessT.html', 'pw03trl00/29');">特別登録</a>`), 'pw03trl00/29');
   assert.equal(findEntryIndexCname('<html></html>'), null);
 });
+
+test('JRA の出馬表・結果のページから各レースの cname を拾う', async () => {
+  const { parseJraLinks, jraAccessUrl } = await import('../src/sources/jra.js');
+  const html = `<a onclick="doAction('/JRADB/accessD.html','pw01drl10062026050320261212/43')">中山</a>
+    <a onclick="doAction('/JRADB/accessD.html','pw01dde1006202605031120261212/68')">11R</a>
+    <a onclick="doAction('/JRADB/accessS.html','pw01sde1006202605030120261212/D2')">1R</a>`;
+  const r = parseJraLinks(html);
+  assert.deepEqual(r.days, [{ cname: 'pw01drl10062026050320261212/43', date: '2026-12-12' }]);
+  assert.equal(r.cards['202606050311'], 'pw01dde1006202605031120261212/68');
+  assert.equal(r.results['202606050301'], 'pw01sde1006202605030120261212/D2');
+  assert.equal(r.cards['202606050301'], undefined);
+  assert.equal(jraAccessUrl('pw01sli00/AF'), 'https://www.jra.go.jp/JRADB/accessS.html');
+  assert.equal(jraAccessUrl('pw03trl00/29'), 'https://www.jra.go.jp/JRADB/accessT.html');
+});

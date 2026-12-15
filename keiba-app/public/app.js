@@ -1020,7 +1020,7 @@ function paneCard(data, draft, locked) {
       <label class="field"><span>見解・コメント</span><textarea id="comment" maxlength="1000" ${locked ? 'disabled' : ''} placeholder="狙い、展開予想など">${esc(draft.comment)}</textarea></label>
       ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<p class="muted small t-total" id="grand"></p>'}
     </div>
-    ${locked ? '' : `<div class="save-dock" id="save-dock">
+    ${locked ? '' : `<div class="save-dock ${state.dirty ? "" : "hide"}" id="save-dock">
       <div class="sd-info"><b id="sd-state"></b><small id="sd-sum"></small></div>
       <button class="btn primary big" id="save">予想を保存</button>
     </div>`}`;
@@ -1034,6 +1034,7 @@ function paneCard(data, draft, locked) {
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     st.textContent = state.dirty ? '● 未保存の変更があります' : state.savedOnce ? '✓ 保存済み' : 'まだ保存していません';
     st.className = state.dirty ? 'dirty' : state.savedOnce ? 'saved' : '';
+    document.getElementById('save-dock')?.classList.toggle('hide', !state.dirty);
     document.getElementById('sd-sum').textContent = `印 ${nMarks}頭${nPts ? `・買い目 ${nPts}点 ${yen(total)}` : ''}・コメント${(document.getElementById('comment')?.value || draft.comment).trim() ? 'あり' : 'なし'}`;
   }
   function markDirty() {
@@ -1458,10 +1459,12 @@ document.addEventListener('click', (ev) => {
 
 // JRA 公式のページ。JRA のページは URL では開けず（エラー013）、cname を POST で送って開く。
 //   結果が出たら「レース結果」、枠順確定後は「出馬表」、確定前は「特別レース登録馬」（分かればそのレースの頁）
+//   スマホ版（sp.jra.jp）はページの見た目（CSS）が読めず崩れるので、いつも www.jra.go.jp
+//   そのレースのページが分かっていればそこへ（サーバーが JRA の一覧から覚えておく）
 function jraLink(race, started) {
-  const base = isPhone() ? 'https://sp.jra.jp/JRADB/' : 'https://www.jra.go.jp/JRADB/';
-  if (race.result?.order?.length || started) return { action: `${base}accessS.html`, cname: 'pw01sli00/AF' };
-  if (isDrawFixed(race.entries)) return { action: `${base}accessD.html`, cname: 'pw01dli00/F3' };
+  const base = 'https://www.jra.go.jp/JRADB/';
+  if (race.result?.order?.length || started) return race.jraResult ? { action: `${base}accessS.html`, cname: race.jraResult } : { action: `${base}accessS.html`, cname: 'pw01sli00/AF' };
+  if (isDrawFixed(race.entries)) return race.jraCard ? { action: `${base}accessD.html`, cname: race.jraCard } : { action: `${base}accessD.html`, cname: 'pw01dli00/F3' };
   return { action: `${base}accessT.html`, cname: race.jraCname || 'pw03trl00/29' };
 }
 document.addEventListener('click', (ev) => {

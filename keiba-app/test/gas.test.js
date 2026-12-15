@@ -151,7 +151,7 @@ test('GAS 版: 初期設定→登録→取得→予想→結果→ランキン�
 
   // 自動取得: 1回目で7日分の一覧を取る（＋先の大レースを探す準備）
   const t1 = ctx.tick();
-  assert.equal(t1.planned, 9);
+  assert.equal(t1.planned, 10); // JRA の出馬表・結果のリンク集めを含む
   const dates = call('GET', '/api/dates', null, ta).data.dates;
   assert.deepEqual(dates.map((d) => d.date), ['2026-12-20']);
   assert.equal(dates[0].top.grade, 'G1');

@@ -15,7 +15,7 @@
 :root[data-theme=light] { color-scheme: light; }
 
 * { box-sizing: border-box; min-width: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-x: hidden; overscroll-behavior-x: none; } /* iPhone で横にずれないように */
 body { margin: 0; background: var(--bg); color: var(--text); overflow-x: clip;
   font: 500 15px/1.6 "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", system-ui, sans-serif; }
 a { color: inherit; }
@@ -1304,3 +1304,7 @@ a.me-big { color: #3b2f00; }
 .ptr.spin { transform: translate(-50%, 20px); }
 .ptr.spin .ptr-ic { display: inline-block; animation: ptr-spin .8s linear infinite; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
+
+/* 予想を保存の帯: 変更があるときだけ出す */
+.save-dock { transition: transform .2s ease, opacity .2s ease; }
+.save-dock.hide { transform: translateY(140%); opacity: 0; pointer-events: none; }

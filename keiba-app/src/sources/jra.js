@@ -13,7 +13,33 @@ export const jraUrls = {
   // 「特別レース登録馬」のレース選択ページ
   entryIndexCname: 'pw03trl00/29',
   top: `${JRA_BASE}/`,
+  // 「出馬表」「レース結果」の開催選択ページ
+  cardIndexCname: 'pw01dli00/F3',
+  resultIndexCname: 'pw01sli00/AF',
 };
+
+// cname ごとに送り先が違う（出馬表 D・結果 S・登録馬 T・オッズ O）
+export function jraAccessUrl(cname) {
+  const k = /^pw01d/.test(cname) ? 'D' : /^pw01s/.test(cname) ? 'S' : /^pw15o/.test(cname) ? 'O' : 'T';
+  return `${JRA_BASE}/JRADB/access${k}.html`;
+}
+
+// 出馬表・結果のページにある cname を拾う
+//   開催日ごと: pw01drl10 / pw01srl10 + 場2 + 年4 + 回2 + 日2 + YYYYMMDD / CS
+//   レースごと: pw01dde10 / pw01sde10 + 場2 + 年4 + 回2 + 日2 + R2 + YYYYMMDD / CS（→ netkeiba の race_id）
+export function parseJraLinks(html) {
+  const days = [];
+  const cards = {}; // 出馬表（pw01dde）
+  const results = {}; // レース結果（pw01sde）
+  for (const m of String(html).matchAll(/pw01[ds]rl10(\d{2})(\d{4})(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})\/[0-9A-F]{2}/g)) {
+    const c = m[0];
+    if (!days.some((d) => d.cname === c)) days.push({ cname: c, date: `${m[5]}-${m[6]}-${m[7]}` });
+  }
+  for (const m of String(html).matchAll(/pw01([ds])de10(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})\d{8}\/[0-9A-F]{2}/g)) {
+    (m[1] === 'd' ? cards : results)[`${m[3]}${m[2]}${m[4]}${m[5]}${m[6]}`] = m[0];
+  }
+  return { days, cards, results };
+}
 
 const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
 const RACE_CNAME = /pw03tde00(\d{2})(\d{2})(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})\/[0-9A-F]{2}/;
