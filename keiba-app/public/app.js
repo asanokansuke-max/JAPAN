@@ -212,6 +212,57 @@ menuBtn.onclick = openMenu;
 drawer.addEventListener('click', (ev) => { if (ev.target.closest('[data-close], a[data-nav]')) closeMenu(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMenu(); });
 
+// ---------- 再読み込み（ホーム画面のアプリにはブラウザの再読み込みボタンが無いので） ----------
+async function reloadApp() {
+  if (state.dirty && !(await dialog({ message: '保存していない予想があります。再読み込みしますか？', ok: '再読み込み' }))) return;
+  location.reload();
+}
+document.getElementById('reload').onclick = reloadApp;
+
+// 画面のいちばん上で下に引っぱって離すと再読み込み（ホーム画面のアプリ・スマホのとき）
+(() => {
+  const standalone = window.navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches;
+  if (!standalone || !('ontouchstart' in window)) return;
+  const ind = document.createElement('div');
+  ind.className = 'ptr';
+  ind.innerHTML = '<span class="ptr-ic">↻</span><span class="ptr-t">引っぱって再読み込み</span>';
+  document.body.appendChild(ind);
+  const LIMIT = 80;
+  let y0 = null;
+  let dy = 0;
+  window.addEventListener('touchstart', (ev) => {
+    y0 = window.scrollY <= 0 && !document.querySelector('.dlg, .sheet-back') ? ev.touches[0].clientY : null;
+    dy = 0;
+  }, { passive: true });
+  window.addEventListener('touchmove', (ev) => {
+    if (y0 == null) return;
+    dy = ev.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { ind.style.transform = ''; ind.classList.remove('on', 'ready'); return; }
+    const d = Math.min(dy * 0.5, LIMIT);
+    ind.classList.add('on');
+    ind.classList.toggle('ready', dy > LIMIT * 1.6);
+    ind.querySelector('.ptr-t').textContent = dy > LIMIT * 1.6 ? '離すと再読み込み' : '引っぱって再読み込み';
+    ind.style.transform = `translate(-50%, ${d}px)`;
+  }, { passive: true });
+  window.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    const go = dy > LIMIT * 1.6 && window.scrollY <= 0;
+    y0 = null;
+    ind.style.transform = '';
+    ind.classList.remove('on', 'ready');
+    if (go) { ind.classList.add('spin'); reloadApp(); setTimeout(() => ind.classList.remove('spin'), 1500); }
+  });
+})();
+
+// しばらく裏にいたアプリに戻ってきたら、今の画面を新しいデータで描き直す（未保存の予想があるときは何もしない）
+(() => {
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && state.me && !state.dirty && !document.querySelector('.dlg, .sheet-back')) route();
+  });
+})();
+
 document.getElementById('logout').onclick = async () => {
   await api('/api/logout', { method: 'POST' });
   state.me = null;
