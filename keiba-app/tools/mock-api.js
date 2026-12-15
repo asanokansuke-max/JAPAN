@@ -95,8 +95,9 @@ function routeApi(method, path, body) {
   m = /^\/api\/races\/(\w+)\/comments$/.exec(p);
   if (m) {
     if (!String(body.text || '').trim()) return err(400, 'コメントを入力してください');
-    db.comments.push({ id: newId(), raceId: m[1], userId: me.id, text: String(body.text).trim(), createdAt: new Date().toISOString() });
-    return { data: { ok: true } };
+    const c = { id: newId(), raceId: m[1], userId: me.id, text: String(body.text).trim(), createdAt: new Date().toISOString() };
+    db.comments.push(c);
+    return { data: { ok: true, id: c.id, createdAt: c.createdAt } };
   }
   if (p === '/api/reactions' && method === 'POST') {
     const t = body.kind === 'pred' ? db.predictions[body.id] : db.comments.find((c) => c.id === body.id);

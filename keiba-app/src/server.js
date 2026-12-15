@@ -228,9 +228,10 @@ app.post('/api/races/:id/comments', auth, wrap((req, res) => {
   if (!db.races[req.params.id]) throw new Error('レースが見つかりません');
   const text = String(req.body.text || '').trim().slice(0, 500);
   if (!text) throw new Error('コメントを入力してください');
-  db.comments.push({ id: newId(), raceId: req.params.id, userId: req.user.id, text, createdAt: new Date().toISOString() });
+  const c = { id: newId(), raceId: req.params.id, userId: req.user.id, text, createdAt: new Date().toISOString() };
+  db.comments.push(c);
   save();
-  res.json({ ok: true });
+  res.json({ ok: true, id: c.id, createdAt: c.createdAt });
 }));
 
 app.delete('/api/comments/:id', auth, wrap((req, res) => {

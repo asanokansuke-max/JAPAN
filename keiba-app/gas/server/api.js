@@ -210,8 +210,9 @@ on('POST', /^\/api\/races\/(\w+)\/comments$/, {}, ({ user, params, body }) => {
   if (!text) fail(400, 'コメントを入力してください');
   return withLock((core) => {
     if (!core.races[params[0]]) fail(404, 'レースが見つかりません');
-    core.comments.push({ id: newId(), raceId: params[0], userId: user.id, text, createdAt: new Date().toISOString() });
-    return { ok: true };
+    const c = { id: newId(), raceId: params[0], userId: user.id, text, createdAt: new Date().toISOString() };
+    core.comments.push(c);
+    return { ok: true, id: c.id, createdAt: c.createdAt };
   });
 });
 

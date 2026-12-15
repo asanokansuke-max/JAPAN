@@ -1675,17 +1675,38 @@ function paneTalk(data) {
     tagSel.hidden = !tag; tagSel.textContent = tag;
     ta.focus();
   }));
+  // 送ったらすぐ画面に出す（サーバーへの保存は裏で。失敗したら戻す）
   form.onsubmit = async (ev) => {
     ev.preventDefault();
-    if (!ta.value.trim()) return;
+    const body = ta.value.trim();
+    if (!body) return;
+    const full = (tag ? `【${tag}】` : '') + body;
     const seq = routeSeq;
+    let ul = pane.querySelector('.tk-list');
+    if (!ul) { pane.querySelector('.tk-empty')?.remove(); ul = document.createElement('ul'); ul.className = 'tk-list'; form.before(ul); }
+    const li = document.createElement('li');
+    li.className = 'tk mine sending';
+    li.innerHTML = `<div class="tk-body"><div class="tk-row"><div class="tk-bubble">${tag ? `<span class="tk-tag">${esc(tag)}</span>` : ''}${esc(body)}</div><span class="tk-meta"><time>送信中</time></span></div></div>`;
+    ul.appendChild(li);
+    li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const keepTag = tag;
+    ta.value = ''; fit();
+    if (tag) form.querySelector(`[data-tag="${tag}"]`)?.click();
     try {
-      await withBusy(send, () => api(`/api/races/${race.id}/comments`, { method: 'POST', body: { text: (tag ? `【${tag}】` : '') + ta.value.trim() } }));
-      if (seq !== routeSeq) return; // 送っている間に別の画面へ移った
-      await renderRace(race.id, 'talk');
-      const last = document.querySelector('.tk-list li:last-child');
-      last?.scrollIntoView({ block: 'center' });
-    } catch (e) { toast(e.message); send.disabled = false; }
+      await api(`/api/races/${race.id}/comments`, { method: 'POST', body: { text: full } });
+      li.classList.remove('sending');
+      li.querySelector('time').textContent = new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour: 'numeric', minute: '2-digit' });
+      // 書きかけがなければ、ほかの人のコメントも入れて描き直す（位置はそのまま）
+      if (seq === routeSeq && !ta.value.trim()) {
+        const y = window.scrollY;
+        await renderRace(race.id, 'talk');
+        window.scrollTo(0, y);
+      }
+    } catch (e) {
+      li.remove();
+      if (!ta.value.trim()) { ta.value = body; fit(); if (keepTag && tag !== keepTag) form.querySelector(`[data-tag="${keepTag}"]`)?.click(); }
+      toast(`送れませんでした: ${e.message}`);
+    }
   };
   pane.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
@@ -2150,3 +2171,17 @@ async function renderAdmin() {
     };
   });
 }
+
+// タブがヘッダーの下に張り付いているかどうか（張り付いたら端まで広げて、ヘッダーとつなげる）
+(() => {
+  let raf = 0;
+  const check = () => {
+    raf = 0;
+    const tabs = document.getElementById('tabs');
+    if (!tabs) return;
+    const top = parseFloat(getComputedStyle(tabs).top) || 0;
+    tabs.classList.toggle('stuck', tabs.getBoundingClientRect().top <= top + 0.5 && window.scrollY > 0);
+  };
+  window.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(check); }, { passive: true });
+  window.addEventListener('hashchange', () => setTimeout(check, 50));
+})();
