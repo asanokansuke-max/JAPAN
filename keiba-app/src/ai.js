@@ -1,16 +1,21 @@
-// AI予想（参考）: 単勝オッズと近5走（今回の条件に近い走りを重視）から馬に点を付け、印と買い目を作る
+// AI予想（参考）: 単勝オッズと近5走（今回の条件・馬場に近い走りを重視）、騎手の調子から馬に点を付け、印と買い目を作る
 // 仲間の1人「AI予想」として、発走の少し前に予想を出す。
 import { normalizeTicket } from './bets.js';
-export const AI_USER = { id: 'ai', name: 'AI予想', bot: true, isAdmin: false, color: '#495057', bio: 'オッズと近5走（今回と同じ芝/ダート・近い距離を重視）から機械的に予想します（参考）' };
+export const AI_USER = { id: 'ai', name: 'AI予想', bot: true, isAdmin: false, color: '#495057', bio: 'オッズ・近5走（今回と同じ芝/ダート・近い距離・馬場状態を重視）・騎手の調子から機械的に予想します（参考）' };
 
-// 今回のレース条件（芝/ダート/障害 と 距離）
+// 馬場状態をそろえる（良 / 稍重 / 重 / 不良）。良以外は「道悪」
+const BABA = { 良: '良', 稍: '稍重', 稍重: '稍重', 重: '重', 不: '不良', 不良: '不良' };
+const normBaba = (b) => BABA[String(b || '').replace(/\s/g, '')] || null;
+const isWet = (b) => !!b && b !== '良';
+
+// 今回のレース条件（芝/ダート/障害・距離・馬場状態）
 export function raceCond(race) {
-  if (!race) return { surf: null, dist: null };
+  if (!race) return { surf: null, dist: null, baba: null };
   const m = /(芝|ダ|障)\D*(\d{3,4})/.exec(race.course || '');
   const sf = race.surface || '';
   const surf = /ダ/.test(sf) ? 'ダ' : /障/.test(sf) ? '障' : /芝/.test(sf) ? '芝' : m ? m[1] : null;
   const dist = Number(race.distance) || (m ? Number(m[2]) : null) || null;
-  return { surf, dist };
+  return { surf, dist, baba: normBaba(race.baba) };
 }
 
 // 過去1走が今回の条件にどれだけ近いか（0.3〜1）
@@ -23,7 +28,41 @@ function similarity(p, cond) {
     const d = Math.abs(Number(m[2]) - cond.dist);
     s *= d <= 100 ? 1 : d <= 300 ? 0.75 : d <= 600 ? 0.5 : 0.3;
   } else if (cond.dist) s *= 0.7;
+  // 馬場: 今回と同じ（良どうし・道悪どうし）なら重く、違えば軽く
+  const pb = normBaba(p.baba);
+  if (cond.baba && pb) s *= pb === cond.baba ? 1 : isWet(pb) === isWet(cond.baba) ? 0.85 : 0.6;
   return s;
+}
+
+// 道悪（稍重・重・不良）での成績。今回が道悪のときだけ使う
+export function wetFit(past) {
+  const wet = (past || []).filter((p) => p.rank != null && isWet(normBaba(p.baba)));
+  const top3 = wet.filter((p) => p.rank <= 3).length;
+  const bad = wet.filter((p) => p.rank >= 6).length;
+  let bonus = 0;
+  if (top3 >= 1 && top3 / wet.length >= 0.5) bonus = 0.15 + 0.05 * Math.min(2, top3 - 1); // 道悪巧者
+  else if (wet.length >= 2 && bad === wet.length) bonus = -0.15; // 道悪で崩れている
+  return { runs: wet.length, top3, bonus };
+}
+
+const jkKey = (s) => String(s || '').replace(/[▲△☆◇★\s　.．]/g, '');
+const sameJk = (a, b) => { const x = jkKey(a); const y = jkKey(b); return !!x && !!y && (x === y || x.endsWith(y) || y.endsWith(x)); };
+
+// 騎手の調子: 出走馬たちの近走に出てくる、その騎手の着順から（少ないうちは 0.5 に寄せる）
+export function jockeyForm(entries, jockey) {
+  if (!jkKey(jockey)) return null;
+  let s = 0;
+  let n = 0;
+  for (const e of entries || []) {
+    for (const p of e.past || []) {
+      if (p.rank == null || !sameJk(p.jockey, jockey)) continue;
+      const heads = p.headcount || 16;
+      s += 1 - (Math.min(p.rank, heads) - 1) / Math.max(1, heads - 1);
+      n++;
+    }
+  }
+  const k = 4;
+  return { score: (s + 0.5 * k) / (n + k), rides: n };
 }
 
 const near = (p, cond) => {
@@ -67,9 +106,13 @@ export function aiPredict(entries, race) {
   const scored = live.map((e, i) => {
     const market = inv[i] / sum; // 市場の評価（勝つ確率）
     const form = formScore(e.past, cond);
+    const wet = isWet(cond.baba) ? wetFit(e.past) : null;
+    const jk = jockeyForm(live, e.jockey);
     // 近走が良いのに人気が無い馬を少し上げる（近走が無ければ市場の評価だけ）
-    const score = Math.log(market) + (form == null ? 0 : (form - 0.5) * 1.2);
-    return { e, market, form, score, hits: nearHits(e.past, cond) };
+    // 道悪なら道悪の得意・不得意を足し、騎手の調子も少し足す
+    const score = Math.log(market) + (form == null ? 0 : (form - 0.5) * 1.2)
+      + (wet ? wet.bonus : 0) + (jk ? (jk.score - 0.5) * 0.6 : 0);
+    return { e, market, form, score, wet, jk, hits: nearHits(e.past, cond) };
   }).sort((a, b) => b.score - a.score);
   const order = ['◎', '○', '▲', '△', '△'];
   const marks = {};
@@ -87,11 +130,16 @@ export function aiPredict(entries, race) {
   const tickets = raw.map(normalizeTicket);
   const top = scored[0];
   const condText = cond.surf && cond.dist ? `${cond.surf === 'ダ' ? 'ダート' : cond.surf === '障' ? '障害' : '芝'}${cond.dist}m` : '';
-  const why = condText && top.hits >= 2 ? `${condText}前後で${top.hits}回3着内`
-    : top.form != null && top.form > 0.7 ? (condText ? `似た条件で好走` : '近走の成績が安定')
-      : top.market > 0.3 ? '人気どおりの実力' : 'オッズと近走のバランス';
+  const jkName = (x) => x.e.jockeyFull || x.e.jockey;
+  const reason = (x) => (x.wet && x.wet.bonus > 0 ? `道悪で${x.wet.top3}回3着内`
+    : condText && x.hits >= 2 ? `${condText}前後で${x.hits}回3着内`
+      : x.jk && x.jk.rides >= 3 && x.jk.score > 0.65 ? `${jkName(x)}騎手が好調`
+        : x.form != null && x.form > 0.7 ? (condText ? '似た条件で好走' : '近走の成績が安定')
+          : x.market > 0.3 ? '人気どおりの実力' : 'オッズと近走のバランス');
+  const anaWhy = ana ? (ana.wet && ana.wet.bonus > 0 ? '道悪が得意' : ana.hits ? `${condText || '似た条件'}で好走あり` : '') : '';
+  const babaText = cond.baba ? `馬場${cond.baba}。` : '';
   return {
     marks, tickets,
-    comment: `◎${top.e.umaban} ${top.e.name}（${why}）${ana ? `。☆は${ana.e.umaban} ${ana.e.name}${ana.hits ? `（${condText || '似た条件'}で好走あり）` : ''}` : ''}`,
+    comment: `${babaText}◎${top.e.umaban} ${top.e.name}（${reason(top)}）${ana ? `。☆は${ana.e.umaban} ${ana.e.name}${anaWhy ? `（${anaWhy}）` : ''}` : ''}`,
   };
 }

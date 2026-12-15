@@ -141,7 +141,7 @@ test('最近の的中: 3日以内の払戻があった予想を新しい順に',
 
 test('穴馬・称号・得意苦手・AI予想・リアクション', async () => {
   const { ranking, titlesFor, analyzeUser } = await import('../src/stats.js');
-  const { aiPredict, formScore, raceCond } = await import('../src/ai.js');
+  const { aiPredict, formScore, raceCond, wetFit, jockeyForm } = await import('../src/ai.js');
   const { toggleReaction, reactionView } = await import('../src/social.js');
   const order = [{ rank: 1, umaban: 7, ninki: 8 }, { rank: 2, umaban: 1, ninki: 1 }, { rank: 3, umaban: 2, ninki: 2 }];
   const result = { confirmed: true, order, payouts: { tansho: [{ combo: [7], pay: 2500 }] } };
@@ -185,6 +185,19 @@ test('穴馬・称号・得意苦手・AI予想・リアクション', async () 
   assert.ok(rankOf(turf, 3) < rankOf(turf, 4), JSON.stringify(turf.marks));
   assert.ok(rankOf(dirt, 4) < rankOf(dirt, 3), JSON.stringify(dirt.marks));
   assert.equal(formScore([run('ダ1200', 1)], raceCond({ course: '芝2400m' })) < formScore([run('芝2400', 1)], raceCond({ course: '芝2400m' })), true);
+  // 馬場: 道悪の得意な馬は重馬場で上がり、良馬場では近走の良い馬が上
+  const br = (baba, rank) => ({ course: '芝2000', baba, rank, headcount: 16 });
+  const wetTest = entries.map((e) => (e.umaban === 3 ? { ...e, odds: 6, past: [br('良', 10), br('重', 2), br('不良', 1), br('良', 12)] }
+    : e.umaban === 4 ? { ...e, odds: 6, past: [br('良', 2), br('重', 12), br('稍重', 10), br('良', 3)] } : e));
+  const heavy = aiPredict(wetTest, { course: '芝2000m', baba: '重' });
+  const good = aiPredict(wetTest, { course: '芝2000m', baba: '良' });
+  assert.ok(rankOf(heavy, 3) < rankOf(heavy, 4), JSON.stringify(heavy.marks));
+  assert.ok(rankOf(good, 4) < rankOf(good, 3), JSON.stringify(good.marks));
+  assert.match(heavy.comment, /^馬場重。/);
+  assert.equal(wetFit(wetTest[2].past).top3, 2);
+  const jf = jockeyForm([{ past: [{ jockey: 'ルメール', rank: 1, headcount: 16 }, { jockey: 'Ｃ．ルメール', rank: 2, headcount: 16 }] }], 'ルメール');
+  assert.equal(jf.rides, 2);
+  assert.ok(jf.score > 0.6);
 
   const obj = {};
   toggleReaction(obj, '🔥', 'u1');
