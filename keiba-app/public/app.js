@@ -126,6 +126,8 @@ async function api(path, opts = {}) {
   }
   data ||= {};
   if (status === 401 && !path.startsWith('/api/login')) { nav.go('#/login', { replace: true }); throw new Error(data.error); }
+  // サーバー（GAS）が古くて、この画面が使う機能がまだ無いとき
+  if (status === 404 && data.error === '見つかりません') data.error = 'サーバー側（GAS）が古いため、この画面はまだ使えません。管理者の人に、GAS の Code.js・index.html を貼り直して「新バージョン」でデプロイしてもらってください。';
   if (status >= 400) { const e = new Error(data.error || `エラー (${status})`); e.data = data; throw e; }
   return data;
 }
