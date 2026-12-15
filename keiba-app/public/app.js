@@ -225,7 +225,7 @@ document.getElementById('reload').onclick = reloadApp;
   if (!standalone || !('ontouchstart' in window)) return;
   const ind = document.createElement('div');
   ind.className = 'ptr';
-  ind.innerHTML = '<span class="ptr-ic">↻</span><span class="ptr-t">引っぱって再読み込み</span>';
+  ind.innerHTML = '<span class="ptr-ic" aria-hidden="true"></span><span class="ptr-t">引っぱって再読み込み</span>';
   document.body.appendChild(ind);
   const LIMIT = 80;
   let y0 = null;
@@ -250,7 +250,12 @@ document.getElementById('reload').onclick = reloadApp;
     y0 = null;
     ind.style.transform = '';
     ind.classList.remove('on', 'ready');
-    if (go) { ind.classList.add('spin'); reloadApp(); setTimeout(() => ind.classList.remove('spin'), 1500); }
+    if (go) {
+      ind.querySelector('.ptr-t').textContent = '読み込み中…';
+      ind.classList.add('loading');
+      reloadApp();
+      setTimeout(() => ind.classList.remove('loading'), 3000);
+    }
   });
 })();
 

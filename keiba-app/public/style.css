@@ -1298,13 +1298,20 @@ a.me-big { color: #3b2f00; }
 .app-hint .ah-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* 引っぱって再読み込み */
-.ptr { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translate(-50%, -60px); z-index: 60; display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: var(--card, #fff); color: var(--ink, #1d2b24); box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 12.5px; font-weight: 700; opacity: 0; transition: opacity .15s; pointer-events: none; }
-.ptr.on, .ptr.spin { opacity: 1; }
+.ptr { white-space: nowrap; width: max-content; position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translate(-50%, -60px); z-index: 200; display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: var(--card, #fff); color: var(--ink, #1d2b24); box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 12.5px; font-weight: 700; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.ptr.on, .ptr.loading { opacity: 1; }
 .ptr.ready { color: var(--green-d, #00a862); }
-.ptr.spin { transform: translate(-50%, 20px); }
-.ptr.spin .ptr-ic { display: inline-block; animation: ptr-spin .8s linear infinite; }
+.ptr.loading { transform: translate(-50%, 64px) !important; }
+.ptr-ic { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; transition: transform .1s; }
+.ptr.ready .ptr-ic { transform: rotate(180deg); }
+.ptr.loading .ptr-ic { animation: ptr-spin .7s linear infinite; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 
 /* 予想を保存の帯: 変更があるときだけ出す */
 .save-dock { transition: transform .2s ease, opacity .2s ease; }
 .save-dock.hide { transform: translateY(140%); opacity: 0; pointer-events: none; }
+
+/* 起動中の「読み込み中…」 */
+#boot-loading { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 30vh auto 0; padding: 0 24px; font-size: 14px; font-weight: 700; text-align: center; line-height: 1.6; }
+#boot-loading::before { flex: none; }
+#boot-loading::before { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--green, #00a862); border-right-color: transparent; animation: ptr-spin .7s linear infinite; }
