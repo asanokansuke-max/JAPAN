@@ -5,7 +5,8 @@ import path from 'node:path';
 import { config } from './config.js';
 import { load, flush, getDb, save, newId, secret } from './store.js';
 import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from './bets.js';
-import { judgePrediction, ranking, recentHits } from './stats.js';
+import { judgePrediction, ranking, recentHits, titlesFor } from './stats.js';
+import { toggleReaction, reactionView } from './social.js';
 import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
 import { todayJst } from './time.js';
@@ -133,6 +134,7 @@ app.get('/api/races/:id', auth, (req, res) => {
     const marks = migrateMarks(p.marks, race.entries);
     const j = judgePrediction({ ...p, marks }, race);
     return {
+      key: `${p.raceId}:${p.userId}`, reactions: reactionView(p.reactions, db.users, req.user.id),
       user: publicUser(db.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
@@ -154,7 +156,7 @@ app.get('/api/races/:id', auth, (req, res) => {
     predictions,
     markSummary,
     comments: db.comments.filter((c) => c.raceId === race.id)
-      .map((c) => ({ ...c, user: publicUser(db.users[c.userId]) })),
+      .map((c) => ({ ...c, reactions: reactionView(c.reactions, db.users, req.user.id), user: publicUser(db.users[c.userId]) })),
     // 同じ日のレース（前後のレースへの移動用。もう1回呼ばなくて済むように）
     sameDay: Object.values(db.races).filter((r) => r.date === race.date).sort((a, b) => a.id.localeCompare(b.id))
       .map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
@@ -187,10 +189,20 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
   if (!Object.keys(marks).length && !tickets.length && !comment.trim()) {
     delete db.predictions[key];
   } else {
-    db.predictions[key] = { raceId: race.id, userId: req.user.id, marks, tickets, comment, updatedAt: new Date().toISOString() };
+    db.predictions[key] = { raceId: race.id, userId: req.user.id, marks, tickets, comment, updatedAt: new Date().toISOString(), ...(db.predictions[key]?.reactions ? { reactions: db.predictions[key].reactions } : {}) };
   }
   save();
   res.json({ ok: true });
+}));
+
+app.post('/api/reactions', auth, wrap((req, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  const target = b.kind === 'pred' ? db.predictions[String(b.id)] : b.kind === 'comment' ? db.comments.find((c) => c.id === b.id) : null;
+  if (!target) return res.status(404).json({ error: '見つかりません（消された可能性があります）' });
+  toggleReaction(target, b.emoji, req.user.id);
+  save();
+  res.json({ reactions: reactionView(target.reactions, db.users, req.user.id) });
 }));
 
 app.post('/api/races/:id/odds', auth, wrap(async (req, res) => {
@@ -230,7 +242,7 @@ app.delete('/api/comments/:id', auth, wrap((req, res) => {
 
 app.get('/api/ranking', auth, (req, res) => {
   const period = String(req.query.period || 'all');
-  res.json({ period, rows: ranking(getDb(), period) });
+  res.json({ period, rows: ranking(getDb(), period), titles: titlesFor(ranking(getDb(), 'all')) });
 });
 
 // ---------- メンバー・マイページ ----------

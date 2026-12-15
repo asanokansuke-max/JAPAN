@@ -4,6 +4,7 @@
 //  - 近5走     : 出馬表が出たら1日1回
 //  - オッズ    : 当日 7:30 から1時間ごと、発走3時間前からは10分ごと
 //  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
+//  - AI予想    : 当日、発走30分前から（オッズが出ていれば）仲間の1人として予想を出す
 //  - JRA公式   : 「特別レース登録馬」を12時間ごと。netkeiba に出走予定馬が無い特別レースを埋める
 // ネットへの取得はロックの外で行い、反映するときだけロックを取る。
 import { config } from './config.js';
@@ -14,6 +15,7 @@ import {
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
 import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
+import { aiPredict, AI_USER } from '../../src/ai.js';
 import { jraUrls, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
 
 const MIN = 60 * 1000;
@@ -94,6 +96,22 @@ export function fetchShutuba(id) {
   const hasOdds = r.entries?.some((e) => e.odds);
   applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba', ...(hasOdds ? { oddsUpdatedAt: nowIso() } : {}) } : r);
   return !!hasOdds;
+}
+
+// ---------- AI予想 ----------
+export function runAi(id) {
+  return withLock((core) => {
+    const lite = core.races[id];
+    if (!lite) return false;
+    lite.aiTriedAt = nowIso();
+    const file = readRaceFile(core, id);
+    const ai = aiPredict(file?.entries);
+    if (!ai) return false;
+    if (!core.users.ai) core.users.ai = { ...AI_USER, createdAt: nowIso() };
+    const key = `${id}:ai`;
+    core.predictions[key] = { raceId: id, userId: 'ai', ...ai, updatedAt: nowIso(), ...(core.predictions[key]?.reactions ? { reactions: core.predictions[key].reactions } : {}) };
+    return true;
+  });
 }
 
 // ---------- JRA 公式「特別レース登録馬」 ----------
@@ -275,12 +293,17 @@ export function planJobs(core, now = Date.now()) {
       const interval = post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
       if (age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
     }
+    // AI予想（通信なし）: 発走30分前〜2分前、15分ごとに出し直す
+    if (config.aiEnabled && r.date === today && post && r.drawFixed && r.hasEntries && post - now <= 30 * MIN && now < post - 2 * MIN
+      && age(core.predictions[`${r.id}:ai`]?.updatedAt) > 15 * MIN && age(r.aiTriedAt) > 15 * MIN) {
+      jobs.push({ kind: 'ai', id: r.id, post });
+    }
     if (post && now > post + 10 * MIN && !r.result?.confirmed && (r.resultTries || 0) < 30 && now - post < 7 * 24 * HOUR) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
     }
   }
   // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
-  const prio = { lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, shutuba: 3, past: 4, list: 5 };
+  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, shutuba: 3, past: 4, list: 5 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -290,6 +313,7 @@ export function runJob(job) {
   if (job.kind === 'shutuba') return fetchShutuba(job.id);
   if (job.kind === 'probe') return fetchProbe(job.id, job.date);
   if (job.kind === 'lookahead') return queueLookahead();
+  if (job.kind === 'ai') return runAi(job.id);
   if (job.kind === 'jraIndex') return fetchJraIndex();
   if (job.kind === 'jra') return fetchJraRace(job.id);
   if (job.kind === 'past') return fetchPast(job.id);

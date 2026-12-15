@@ -1,11 +1,12 @@
 // マイページ・メンバーのページ（サーバー・GAS・プレビューで共用）
-import { judgePrediction, ranking } from './stats.js';
+import { judgePrediction, ranking, titlesFor, analyzeUser } from './stats.js';
+import { BET_TYPES } from './bets.js';
 
 export const PROFILE_COLORS = ['#ffd23f', '#3fa9f5', '#ff4f8b', '#12b76a', '#9b6bff', '#ff9f1c', '#00b8d9', '#e8590c', '#495057'];
 
 /** 画面に出してよい利用者の情報 */
 export const publicProfileUser = (u) => u && {
-  id: u.id, name: u.name, isAdmin: !!u.isAdmin, color: u.color || null, bio: u.bio || '', since: u.createdAt || null,
+  id: u.id, name: u.name, isAdmin: !!u.isAdmin, color: u.color || null, bio: u.bio || '', since: u.createdAt || null, bot: !!u.bot,
 };
 
 const EMPTY = { races: 0, invest: 0, ret: 0, profit: 0, recovery: null, hitRate: null, hitRaces: 0, ticketRaces: 0, honmei: 0, honmeiWin: 0, honmeiTop3: 0, honmeiWinRate: null, honmeiTop3Rate: null, bestPay: 0, bestRace: null };
@@ -70,8 +71,11 @@ export function memberProfile(db, userId, { viewerId, now = new Date().toISOStri
     return { month: m, races: s.races, invest: s.invest, ret: s.ret, profit: s.profit };
   });
 
+  const allRows = ranking(db, 'all');
   return {
     user: publicProfileUser(user),
+    titles: titlesFor(allRows)[userId] || [],
+    analysis: analyzeUser(db, userId, Object.fromEntries(Object.entries(BET_TYPES).map(([k, v]) => [k, v.label]))),
     own,
     stats: { all: statsFor('all'), year: statsFor(today.slice(0, 4)), month: statsFor(today.slice(0, 7)) },
     monthly,
@@ -84,13 +88,15 @@ export function memberProfile(db, userId, { viewerId, now = new Date().toISOStri
 
 /** メンバー一覧（全期間の成績つき） */
 export function memberList(db) {
-  const rows = new Map(ranking(db, 'all').map((r) => [r.userId, r]));
+  const all = ranking(db, 'all');
+  const rows = new Map(all.map((r) => [r.userId, r]));
+  const titles = titlesFor(all);
   const count = {};
   for (const p of Object.values(db.predictions)) count[p.userId] = (count[p.userId] || 0) + 1;
   return Object.values(db.users)
     .map((u) => {
       const r = rows.get(u.id) || EMPTY;
-      return { ...publicProfileUser(u), predictions: count[u.id] || 0, races: r.races, profit: r.profit, recovery: r.recovery, hitRate: r.hitRate };
+      return { ...publicProfileUser(u), predictions: count[u.id] || 0, races: r.races, profit: r.profit, recovery: r.recovery, hitRate: r.hitRate, titles: titles[u.id] || [] };
     })
     .sort((a, b) => b.predictions - a.predictions || a.name.localeCompare(b.name, 'ja'));
 }

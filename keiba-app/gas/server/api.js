@@ -4,7 +4,8 @@ import { config } from './config.js';
 import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
 import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
-import { judgePrediction, ranking, recentHits } from '../../src/stats.js';
+import { judgePrediction, ranking, recentHits, titlesFor } from '../../src/stats.js';
+import { toggleReaction, reactionView } from '../../src/social.js';
 import { summarizeRace, summarizeDates, buildHome } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
 import { todayJst } from '../../src/time.js';
@@ -125,6 +126,7 @@ on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
     const marks = migrateMarks(p.marks, race.entries);
     const j = judgePrediction({ ...p, marks }, race);
     return {
+      key: `${p.raceId}:${p.userId}`, reactions: reactionView(p.reactions, core.users, user.id),
       user: publicUser(core.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
@@ -142,7 +144,7 @@ on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
     hiddenCount: all.length - visible.length,
     predictions,
     markSummary,
-    comments: core.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, user: publicUser(core.users[c.userId]) })),
+    comments: core.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, reactions: reactionView(c.reactions, core.users, user.id), user: publicUser(core.users[c.userId]) })),
     sameDay: Object.values(core.races).filter((r) => r.date === race.date).sort((a, b) => a.id.localeCompare(b.id))
       .map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
   };
@@ -173,7 +175,7 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   return withLock((core) => {
     const key = `${id}:${user.id}`;
     if (!Object.keys(marks).length && !tickets.length && !comment.trim()) delete core.predictions[key];
-    else core.predictions[key] = { raceId: id, userId: user.id, marks, tickets, comment, updatedAt: new Date().toISOString() };
+    else core.predictions[key] = { raceId: id, userId: user.id, marks, tickets, comment, updatedAt: new Date().toISOString(), ...(core.predictions[key]?.reactions ? { reactions: core.predictions[key].reactions } : {}) };
     return { ok: true };
   });
 });
@@ -207,6 +209,14 @@ on('POST', /^\/api\/races\/(\w+)\/comments$/, {}, ({ user, params, body }) => {
   });
 });
 
+// リアクション（予想・コメント）。もう一度押すと外れる
+on('POST', /^\/api\/reactions$/, {}, ({ user, body }) => withLock((core) => {
+  const target = body.kind === 'pred' ? core.predictions[String(body.id)] : body.kind === 'comment' ? core.comments.find((c) => c.id === body.id) : null;
+  if (!target) fail(404, '見つかりません（消された可能性があります）');
+  try { toggleReaction(target, body.emoji, user.id); } catch (e) { fail(400, e.message); }
+  return { reactions: reactionView(target.reactions, core.users, user.id) };
+}));
+
 on('DELETE', /^\/api\/comments\/(\w+)$/, {}, ({ user, params }) => withLock((core) => {
   const c = core.comments.find((x) => x.id === params[0]);
   if (!c) fail(404, 'コメントが見つかりません');
@@ -217,7 +227,7 @@ on('DELETE', /^\/api\/comments\/(\w+)$/, {}, ({ user, params }) => withLock((cor
 
 on('GET', /^\/api\/ranking$/, {}, ({ core, query }) => {
   const period = String(query.period || 'all');
-  return { period, rows: ranking(core, period) };
+  return { period, rows: ranking(core, period), titles: titlesFor(ranking(core, 'all')) };
 });
 
 // ---------- メンバー・マイページ ----------

@@ -2,6 +2,7 @@
 // Node でもブラウザでも動くように、ファイルや乱数の外部依存を持たない。
 import { addDays, postAtIso } from './time.js';
 import { judgeTicket, entryKey } from './bets.js';
+import { aiPredict, AI_USER } from './ai.js';
 
 export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }) {
   const db = { users: {}, races: {}, predictions: {}, comments: [] };
@@ -150,6 +151,15 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       ].slice(0, race.drawFixed ? 1 + Math.floor(rnd() * 3) : 0);
       for (const t of tickets) t.points = judgeTicket(t, {}).points;
       db.predictions[`${race.id}:${u.id}`] = { raceId: race.id, userId: u.id, marks, tickets, comment: rnd() < 0.5 ? pick(COMMENTS) : '', updatedAt: nowIso };
+    }
+    // AI予想（オッズが出ているレース）と、リアクション
+    const ai = race.drawFixed ? aiPredict(race.entries) : null;
+    if (ai) {
+      db.users.ai ||= { ...AI_USER, createdAt: nowIso };
+      db.predictions[`${race.id}:ai`] = { raceId: race.id, userId: 'ai', ...ai, updatedAt: nowIso };
+    }
+    for (const p of Object.values(db.predictions)) {
+      if (p.raceId === race.id && p.comment && rnd() < 0.6) p.reactions = { [pick(['👍', '🔥', '😂'])]: users.filter(() => rnd() < 0.5).map((u) => u.id) };
     }
     if (race.raceNo === 11) {
       const at = (min) => new Date(Date.parse(race.postAt) + min * 60000).toISOString();

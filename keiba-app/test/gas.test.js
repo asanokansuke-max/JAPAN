@@ -394,3 +394,49 @@ test('GAS 版: みんなが押せる「オッズ更新」（1分に1回まで）
   assert.equal(r2.data.skipped, true, '続けて押しても取りに行かない');
   assert.equal(call('POST', '/api/races/000000000000/odds', null, token).status, 404);
 });
+
+test('GAS 版: リアクションと AI予想', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const ta = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  const tb = call('POST', '/api/login', { name: 'はなこ', pin: '5678' }).data.token;
+  const id = '202609050411';
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, ta);
+  call('POST', '/api/admin/fetch', { kind: 'all', id }, ta);
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks: { 1: '◎' }, tickets: [], comment: 'これで決まり' }, ta).status, 200);
+  call('PUT', `/api/races/${id}/prediction`, { marks: { 2: '◎' }, tickets: [] }, tb);
+  const r = call('POST', '/api/reactions', { kind: 'pred', id: `${id}:${call('GET', '/api/me', null, ta).data.user.id}`, emoji: '😂' }, tb);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.reactions.map((x) => [x.e, x.n]), [['😂', 1]]);
+  // 予想を出し直してもリアクションは残る
+  call('PUT', `/api/races/${id}/prediction`, { marks: { 1: '◎' }, tickets: [], comment: 'やっぱり' }, ta);
+  const d = call('GET', `/api/races/${id}`, null, tb).data;
+  assert.equal(d.predictions.find((p) => p.comment === 'やっぱり').reactions[0].e, '😂');
+  assert.equal(call('POST', '/api/reactions', { kind: 'pred', id: 'x', emoji: '😂' }, tb).status, 404);
+  // AI予想: 発走30分前に tick で出る
+  const core = () => JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  const race = core().races[id];
+  assert.ok(race.hasEntries && race.drawFixed);
+  // 発走時刻を20分後にして tick
+  env.cache.clear();
+  const c = core();
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  c.races[id].date = today;
+  c.races[id].postAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+  const f = [...env.files.values()].find((x) => x.name === 'core.json');
+  f.content = JSON.stringify(c);
+  // 出馬表を8頭にする（偽の出馬表は3頭しかいない）
+  const rf = [...env.files.values()].find((x) => x.name === `race-${id}.json`);
+  const file = JSON.parse(rf.content);
+  file.entries = [2.6, 5.1, 7, 9.5, 12, 18, 25, 40].map((o, i) => ({ waku: i + 1, umaban: i + 1, name: `馬${i + 1}`, odds: o, ninki: i + 1 }));
+  rf.content = JSON.stringify(file);
+  ctx.tick();
+  const after = core();
+  assert.ok(after.predictions[`${id}:ai`], 'AI予想が出る');
+  assert.equal(after.users.ai.name, 'AI予想');
+  assert.ok(call('GET', '/api/ranking', null, ta).data.titles);
+});

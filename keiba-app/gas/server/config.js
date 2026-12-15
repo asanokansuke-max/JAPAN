@@ -3,6 +3,7 @@
 //   ADMIN_NAMES     管理者にする名前（カンマ区切り。空なら最初に登録した人）
 //   REVEAL          after-own（既定）| after-post | always
 //   FETCH_ENABLED   0 で自動取得を止める
+//   AI_ENABLED      0 で「AI予想」を止める
 const prop = (k, d = '') => {
   const v = PropertiesService.getScriptProperties().getProperty(k);
   return v == null ? d : v;
@@ -13,6 +14,7 @@ export const config = {
   get adminNames() { return prop('ADMIN_NAMES').split(',').map((s) => s.trim()).filter(Boolean); },
   get reveal() { return prop('REVEAL', 'after-own'); },
   get fetchEnabled() { return prop('FETCH_ENABLED', '1') !== '0'; },
+  get aiEnabled() { return prop('AI_ENABLED', '1') !== '0'; },
   fetchDelayMs: 1000, // リクエストの間隔（相手サーバーへの配慮）
   oddsIntervalMin: 10, // 発走3時間前からのオッズ更新間隔
   maxRequestsPerTick: 25,

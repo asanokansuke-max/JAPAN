@@ -1,7 +1,8 @@
 // プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
 import { todayJst } from '../src/time.js';
 import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
-import { judgePrediction, ranking, recentHits } from '../src/stats.js';
+import { judgePrediction, ranking, recentHits, titlesFor } from '../src/stats.js';
+import { toggleReaction, reactionView } from '../src/social.js';
 import { makeDemoData } from '../src/demo-data.js';
 import { summarizeRace, summarizeDates, buildHome } from '../src/summary.js';
 import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from '../src/profile.js';
@@ -65,8 +66,8 @@ function routeApi(method, path, body) {
     return { data: {
       race: { ...race, sourceUrl: `https://race.netkeiba.com/race/shutuba.html?race_id=${race.id}` },
       started: started(race), hiddenCount: all.length - visible.length, markSummary,
-      predictions: visible.map((x) => { const marks = migrateMarks(x.marks, race.entries); const j = judgePrediction({ ...x, marks }, race); return { user: pub(db.users[x.userId]), marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
-      comments: db.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, user: pub(db.users[c.userId]) })),
+      predictions: visible.map((x) => { const marks = migrateMarks(x.marks, race.entries); const j = judgePrediction({ ...x, marks }, race); return { key: `${x.raceId}:${x.userId}`, reactions: reactionView(x.reactions, db.users, me.id), user: pub(db.users[x.userId]), marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
+      comments: db.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, reactions: reactionView(c.reactions, db.users, me.id), user: pub(db.users[c.userId]) })),
       sameDay: Object.values(db.races).filter((r) => r.date === race.date).map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
     } };
   }
@@ -96,6 +97,12 @@ function routeApi(method, path, body) {
     db.comments.push({ id: newId(), raceId: m[1], userId: me.id, text: String(body.text).trim(), createdAt: new Date().toISOString() });
     return { data: { ok: true } };
   }
+  if (p === '/api/reactions' && method === 'POST') {
+    const t = body.kind === 'pred' ? db.predictions[body.id] : db.comments.find((c) => c.id === body.id);
+    if (!t) return err(404, '見つかりません');
+    try { toggleReaction(t, body.emoji, me.id); } catch (e) { return err(400, e.message); }
+    return { data: { reactions: reactionView(t.reactions, db.users, me.id) } };
+  }
   m = /^\/api\/comments\/(\w+)$/.exec(p);
   if (m) { db.comments = db.comments.filter((c) => c.id !== m[1]); return { data: { ok: true } }; }
   if (p === '/api/members') return { data: { members: memberList(db) } };
@@ -113,7 +120,7 @@ function routeApi(method, path, body) {
     } catch (e) { return err(400, e.message); }
     return { data: { user: pub(me) } };
   }
-  if (p === '/api/ranking') { const period = url.searchParams.get('period') || 'all'; return { data: { period, rows: ranking(db, period) } }; }
+  if (p === '/api/ranking') { const period = url.searchParams.get('period') || 'all'; return { data: { period, rows: ranking(db, period), titles: titlesFor(ranking(db, 'all')) } }; }
   if (p === '/api/admin/status') return { data: { fetchEnabled: false, log: db.meta.fetchLog, pending: [], users: Object.values(db.users).map(pub) } };
   if (p.startsWith('/api/admin/')) return { data: { ok: true, message: 'プレビューでは取得できません' } };
   return err(404, 'not found');

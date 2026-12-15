@@ -138,3 +138,47 @@ test('最近の的中: 3日以内の払戻があった予想を新しい順に',
   assert.equal(hits[0].ret, 2500);
   assert.deepEqual(hits[0].best, { type: 'tansho', combo: [3], pay: 1250 });
 });
+
+test('穴馬・称号・得意苦手・AI予想・リアクション', async () => {
+  const { ranking, titlesFor, analyzeUser } = await import('../src/stats.js');
+  const { aiPredict } = await import('../src/ai.js');
+  const { toggleReaction, reactionView } = await import('../src/social.js');
+  const order = [{ rank: 1, umaban: 7, ninki: 8 }, { rank: 2, umaban: 1, ninki: 1 }, { rank: 3, umaban: 2, ninki: 2 }];
+  const result = { confirmed: true, order, payouts: { tansho: [{ combo: [7], pay: 2500 }] } };
+  const db = {
+    users: { u1: { id: 'u1', name: 'たろう' }, ai: { id: 'ai', name: 'AI予想', bot: true } },
+    races: {
+      a: { id: 'a', date: '2026-12-13', venue: '中山', raceNo: 11, course: 'ダ1200m', result },
+      b: { id: 'b', date: '2026-12-13', venue: '阪神', raceNo: 11, surface: '芝', distance: 2000, result },
+    },
+    predictions: {
+      'a:u1': { raceId: 'a', userId: 'u1', marks: { 7: '◎' }, tickets: [{ type: 'tansho', mode: 'form', cols: [[7]], amount: 100, points: 1 }] },
+      'b:u1': { raceId: 'b', userId: 'u1', marks: { 1: '◎', 7: '☆' }, tickets: [{ type: 'tansho', mode: 'form', cols: [[1]], amount: 100, points: 1 }] },
+      'a:ai': { raceId: 'a', userId: 'ai', marks: { 7: '☆' }, tickets: [] },
+    },
+  };
+  const rows = ranking(db, 'all');
+  const taro = rows.find((r) => r.userId === 'u1');
+  assert.equal(taro.anaHits, 2);
+  assert.equal(taro.honmeiAvgNinki, 4.5);
+  const t = titlesFor(rows);
+  assert.ok(t.u1.some((x) => x.key === 'ana'));
+  assert.equal(t.ai, undefined, 'AIは称号をもらわない');
+  const a = analyzeUser(db, 'u1', { tansho: '単勝' });
+  assert.deepEqual(a.surface.map((x) => [x.key, x.recovery]).sort(), [['ダート', 2500], ['芝', 0]]);
+  assert.deepEqual(a.dist.map((x) => x.key).sort(), ['中距離', '短距離']);
+  assert.equal(a.type[0].key, '単勝');
+
+  const entries = [2.6, 5.1, 7, 9.5, 12, 18, 25, 40].map((o, i) => ({ umaban: i + 1, name: `馬${i + 1}`, odds: o, ninki: i + 1 }));
+  const p = aiPredict(entries);
+  assert.equal(Object.values(p.marks).filter((m) => m === '◎').length, 1);
+  assert.ok(p.tickets.every((x) => x.points > 0));
+  assert.equal(aiPredict(entries.map((e) => ({ ...e, odds: null }))), null);
+
+  const obj = {};
+  toggleReaction(obj, '🔥', 'u1');
+  assert.deepEqual(reactionView(obj.reactions, db.users, 'u1'), [{ e: '🔥', n: 1, mine: true, who: ['たろう'] }]);
+  toggleReaction(obj, '🔥', 'u1');
+  assert.deepEqual(obj.reactions, {});
+  assert.throws(() => toggleReaction(obj, '💩', 'u1'));
+});

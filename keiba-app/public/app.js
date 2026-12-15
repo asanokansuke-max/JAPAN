@@ -382,6 +382,29 @@ function countdown(iso) {
 const openVenues = new Set((() => { try { return JSON.parse(sessionStorage.getItem('openVenues') || '[]'); } catch { return []; } })());
 const rememberVenues = () => { try { sessionStorage.setItem('openVenues', JSON.stringify([...openVenues])); } catch { /* 保存できなくても動く */ } };
 
+// ---------- リアクション ----------
+const REACTIONS = ['👍', '🔥', '😂', '😱', '🙏'];
+function reactBar(kind, id, list = []) {
+  return `<div class="react" data-rk="${kind}" data-rid="${esc(id)}">${list.map((r) => `<button type="button" class="rx ${r.mine ? 'mine' : ''}" data-emoji="${r.e}" title="${esc(r.who.join('、'))}">${r.e}<b>${r.n}</b></button>`).join('')}<button type="button" class="rx-add" aria-label="リアクションを付ける">☺︎<small>＋</small></button></div>`;
+}
+document.addEventListener('click', async (ev) => {
+  const add = ev.target.closest('.rx-add');
+  const bar = ev.target.closest('.react');
+  if (!bar) { document.querySelectorAll('.rx-pick').forEach((x) => x.remove()); return; }
+  if (add) {
+    const open = bar.querySelector('.rx-pick');
+    document.querySelectorAll('.rx-pick').forEach((x) => x.remove());
+    if (!open) bar.insertAdjacentHTML('beforeend', `<span class="rx-pick">${REACTIONS.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('')}</span>`);
+    return;
+  }
+  const b = ev.target.closest('[data-emoji]');
+  if (!b) return;
+  try {
+    const r = await api('/api/reactions', { method: 'POST', body: { kind: bar.dataset.rk, id: bar.dataset.rid, emoji: b.dataset.emoji }, quiet: true });
+    bar.outerHTML = reactBar(bar.dataset.rk, bar.dataset.rid, r.reactions.map((x) => x));
+  } catch (e) { toast(e.message); }
+});
+
 // ---------- 的中のお祝い ----------
 const HIT_SEEN_KEY = 'keiba-board-hits-seen';
 const seenHits = () => { try { return new Set(JSON.parse(localStorage.getItem(HIT_SEEN_KEY) || '[]')); } catch { return new Set(); } };
@@ -1241,6 +1264,15 @@ function paneAll(data) {
     }
   }
   const top = Object.values(score).sort((a, b) => b.pt - a.pt).slice(0, 5);
+  // 逆張り: 仲間の評価の順位と、本当の人気のずれ
+  const ninkiOf = (n) => race.result?.order?.find((o) => o.umaban === Number(n))?.ninki ?? entryOf(n)?.ninki ?? null;
+  const contraTag = (n, crowd) => {
+    const nk = ninkiOf(n);
+    if (!nk) return '';
+    const gap = nk - crowd;
+    return `<span class="nk-chip ${gap >= 3 && nk >= 5 ? 'contra' : ''}" title="本当の人気">${nk}人気${gap >= 3 && nk >= 5 ? '・逆張り' : ''}</span>`;
+  };
+  const contraList = top.filter((x, i) => { const nk = ninkiOf(x.n); return nk && nk >= 5 && nk - (i + 1) >= 3; });
   const maxPt = top[0]?.pt || 1;
   const totalInvest = data.predictions.reduce((s2, p) => s2 + (p.invest || 0), 0);
   const totalRet = data.predictions.reduce((s2, p) => s2 + (p.ret || 0), 0);
@@ -1255,13 +1287,14 @@ function paneAll(data) {
           <span class="cs-no">${i + 1}</span>
           ${uma(x.n)}
           <span class="cs-main">
-            <span class="cs-name"><b class="one">${esc(entryOf(x.n)?.name || '')}</b>${rankChip(x.n)}</span>
-            <span class="cs-bar"><i style="width:${Math.round((x.pt / maxPt) * 100)}%"></i></span>
+            <span class="cs-name"><b class="one">${esc(entryOf(x.n)?.name || '')}</b></span>
+            <span class="cs-sub"><span class="cs-bar"><i style="width:${Math.round((x.pt / maxPt) * 100)}%"></i></span>${rankChip(x.n)}${contraTag(x.n, i + 1)}</span>
           </span>
           <span class="cs-marks">${x.marks.sort((a, b) => MARK_ORDER.indexOf(a.m) - MARK_ORDER.indexOf(b.m)).map((y) => `<span title="${esc(y.who)}">${mk(y.m)}</span>`).join('')}</span>
           <b class="cs-pt">${x.pt}<small>pt</small></b>
         </li>`).join('')}</ol>
-      <p class="hint">◎5・○4・▲3・△2・☆✓1 で合計した点数です。</p>
+      ${contraList.length ? `<p class="contra-note"><b>逆張り指数</b>仲間は推しているのに世間では人気薄: ${contraList.map((x) => `${esc(entryOf(x.n)?.name || '')}（${ninkiOf(x.n)}人気）`).join('、')}</p>` : ''}
+      <p class="hint">◎5・○4・▲3・△2・☆✓1 で合計した点数です。右の「○人気」は本当の人気で、仲間の評価より3つ以上人気が低い馬に「逆張り」と付きます。</p>
     </section>` : '';
 
   const cards = preds.map((p) => {
@@ -1273,7 +1306,7 @@ function paneAll(data) {
     return `<article class="card member ${mine ? 'mine' : ''} ${hit ? 'hit' : ''}">
       <header class="m-head">
         <a class="m-avatar" href="#/u/${p.user?.id}" style="background:${avatarColor(p.user)}" aria-label="${esc(p.user?.name)}さんのページ">${esc((p.user?.name || '?').slice(0, 1))}</a>
-        <span class="m-who"><b class="one"><a class="who-link" href="#/u/${p.user?.id}">${esc(p.user?.name)}</a>${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
+        <span class="m-who"><b class="one"><a class="who-link" href="#/u/${p.user?.id}">${esc(p.user?.name)}</a>${p.user?.bot ? '<span class="badge ai">AI</span>' : ''}${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
         ${hit ? `<span class="stamp ${payTier(maxPay)}">的中</span>` : ''}
         <span class="m-money">${p.settled && p.tickets.length
           ? `<b class="${profit > 0 ? 'plus' : profit < 0 ? 'minus' : ''}">${profit > 0 ? '+' : ''}${yen(profit)}</b><small>払戻 ${yen(p.ret)} / ${yen(p.invest)}</small>`
@@ -1284,6 +1317,7 @@ function paneAll(data) {
         <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
         <span class="t-side"><span class="num">${t.points}点×${t.amount}円</span>${t.ret > 0 ? `<span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
       ${p.comment ? `<blockquote class="m-comment">${esc(p.comment)}</blockquote>` : ''}
+      <footer class="m-foot">${p.key ? reactBar('pred', p.key, p.reactions) : ''}${p.settled && p.tickets.length ? `<button type="button" class="m-share" data-share="${esc(p.key || '')}">画像で共有</button>` : ''}</footer>
     </article>`;
   }).join('');
 
@@ -1293,6 +1327,93 @@ function paneAll(data) {
     ${summary}
     ${cards || '<div class="card muted">まだ見られる予想がありません。</div>'}`;
   pane.querySelector('#go-card')?.addEventListener('click', () => document.querySelector('#tabs [data-tab="card"]').click());
+  pane.querySelectorAll('[data-share]').forEach((b) => {
+    b.onclick = () => { const p = data.predictions.find((x) => x.key === b.dataset.share); if (p) shareCard(p, race); };
+  });
+}
+
+// ---------- 的中・大外れの共有カード（画像） ----------
+function shareCard(p, race) {
+  const W = 1080;
+  const H = 1350;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const profit = p.ret - p.invest;
+  const hit = p.ret > 0;
+  const font = (size, weight = 800) => `${weight} ${size}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
+  const grad = g.createLinearGradient(0, 0, W, H);
+  if (hit) { grad.addColorStop(0, '#ffe066'); grad.addColorStop(0.5, '#ffc233'); grad.addColorStop(1, '#ff9f1c'); } else { grad.addColorStop(0, '#2f3e46'); grad.addColorStop(1, '#14213d'); }
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  // 飾りの丸
+  g.fillStyle = 'rgba(255,255,255,.12)';
+  g.beginPath(); g.arc(W - 120, 160, 260, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(120, H - 120, 200, 0, Math.PI * 2); g.fill();
+  const ink = hit ? '#2b1d00' : '#ffffff';
+  const sub = hit ? 'rgba(43,29,0,.7)' : 'rgba(255,255,255,.75)';
+  const fit = (text, max, size, weight) => { let sz = size; g.font = font(sz, weight); while (g.measureText(text).width > max && sz > 20) { sz -= 2; g.font = font(sz, weight); } return sz; };
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillStyle = sub; g.font = font(34, 700); g.fillText('競馬予想ボード', 80, 110);
+  g.fillStyle = ink; g.font = font(40, 800);
+  g.fillText(`${fmtDate(race.date)} ${race.venue}${race.raceNo}R`, 80, 200);
+  const title = `${race.grade ? `${race.grade} ` : ''}${race.name || ''}`;
+  fit(title, W - 160, 72); g.fillText(title, 80, 290);
+  // 大きな結果
+  g.textAlign = 'center';
+  g.fillStyle = ink; g.font = font(hit ? 150 : 130, 900);
+  g.fillText(hit ? '的中！' : 'ハズレ…', W / 2, 520);
+  g.font = font(110, 900);
+  g.fillText(`${profit > 0 ? '+' : ''}${profit.toLocaleString('ja-JP')}円`, W / 2, 660);
+  g.fillStyle = sub; g.font = font(38, 700);
+  g.fillText(`払戻 ${p.ret.toLocaleString('ja-JP')}円 ／ 購入 ${p.invest.toLocaleString('ja-JP')}円`, W / 2, 730);
+  // 買い目
+  g.textAlign = 'left';
+  let y = 830;
+  for (const t of p.tickets.slice(0, 5)) {
+    const won = t.ret > 0;
+    g.fillStyle = won ? (hit ? 'rgba(255,255,255,.75)' : 'rgba(255,210,63,.25)') : (hit ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.08)');
+    g.beginPath(); g.roundRect(80, y - 56, W - 160, 80, 20); g.fill();
+    g.fillStyle = ink; g.font = font(36, 800);
+    const label = `${BET_TYPES[t.type]?.label || ''}  ${ticketShort(t)}`;
+    fit(label, W - 460, 36); g.fillText(label, 110, y);
+    g.textAlign = 'right'; g.font = font(36, 800);
+    g.fillText(won ? `${t.ret.toLocaleString('ja-JP')}円` : `${(t.points * t.amount).toLocaleString('ja-JP')}円`, W - 110, y);
+    g.textAlign = 'left';
+    y += 100;
+  }
+  if (p.tickets.length > 5) { g.fillStyle = sub; g.font = font(30, 700); g.fillText(`ほか${p.tickets.length - 5}件`, 110, y - 20); }
+  // 印（上位3つ）と着順
+  const marks = Object.entries(p.marks || {}).sort((a, b) => MARK_ORDER.indexOf(a[1]) - MARK_ORDER.indexOf(b[1])).slice(0, 3);
+  if (marks.length && y < H - 260) {
+    y += 20;
+    g.fillStyle = sub; g.font = font(30, 700); g.fillText('印', 80, y); y += 60;
+    for (const [n, m] of marks) {
+      const e = race.entries?.find((x) => entryKey(x) === String(n));
+      const rk = race.result?.order?.find((o) => o.umaban === Number(n))?.rank;
+      g.fillStyle = ink; g.font = font(40, 800);
+      const line = `${m}  ${e?.umaban ?? ''} ${e?.name || ''}`;
+      fit(line, W - 360, 40); g.fillText(line, 110, y);
+      if (rk) { g.textAlign = 'right'; g.font = font(40, 900); g.fillText(`${rk}着`, W - 110, y); g.textAlign = 'left'; }
+      y += 64;
+      if (y > H - 170) break;
+    }
+  }
+  // 名前
+  g.fillStyle = ink; g.font = font(44, 800); g.textAlign = 'right';
+  g.fillText(`${p.user?.name || ''}の予想`, W - 80, H - 80);
+  const url = cv.toDataURL('image/png');
+  const fname = `keiba-${race.id}-${hit ? 'hit' : 'miss'}.png`;
+  showSheet('共有カード', `<img class="share-img" src="${url}" alt="${esc(race.name)}の${hit ? '的中' : '結果'}カード">
+    <p class="hint">画像を長押しすると保存・共有できます。</p>
+    <div class="share-btns"><button type="button" class="btn primary" id="share-go">共有する</button><a class="btn" download="${fname}" href="${url}">画像を保存</a></div>`);
+  document.getElementById('share-go').onclick = async () => {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], fname, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `${race.venue}${race.raceNo}R ${race.name} ${hit ? `的中 ${p.ret.toLocaleString('ja-JP')}円！` : 'ハズレ…'}` });
+      else toast('この画面からは共有できません。画像を長押しして保存してください');
+    } catch (e) { if (e.name !== 'AbortError') toast('共有できませんでした。画像を長押しして保存してください'); }
+  };
 }
 
 const PAY_LABEL = { tansho: '単勝', fukusho: '複勝', wakuren: '枠連', umaren: '馬連', wide: 'ワイド', umatan: '馬単', sanrenpuku: '3連複', sanrentan: '3連単' };
@@ -1353,6 +1474,7 @@ function paneTalk(data) {
           <div class="tk-bubble" ${mine || state.me.isAdmin ? 'data-can-del' : ''}>${m ? `<span class="tk-tag">${esc(m[1])}</span>` : ''}${esc(text)}</div>
           <span class="tk-meta">${mine || state.me.isAdmin ? `<button class="tk-del" data-del="${c.id}" aria-label="このコメントを削除"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>` : ''}<time>${hm(c.createdAt)}</time></span>
         </div>
+        ${reactBar('comment', c.id, c.reactions)}
       </div>
     </li>`;
     prevUser = c.userId;
@@ -1412,7 +1534,10 @@ const RANK_SORTS = [
   ['profit', '収支', (r) => r.profit, (r) => `${r.profit > 0 ? '+' : ''}${yen(r.profit)}`],
   ['hitRate', '的中率', (r) => r.hitRate ?? -1, (r) => pct(r.hitRate)],
   ['honmei', '◎勝率', (r) => r.honmeiWinRate ?? -1, (r) => pct(r.honmeiWinRate)],
+  ['ana', '穴馬', (r) => (r.anaHits || 0) * 1000 - (r.anaTries || 0), (r) => `${r.anaHits || 0}回`],
 ];
+const TITLE_ICON = { ana: '🏹', roi: '👑', hon: '🎯', contra: '🌀' };
+const titleBadges = (list = [], small = false) => list.map((t) => `<span class="title-badge ${small ? 'sm' : ''} t-${t.key}" title="${esc(t.label)}">${TITLE_ICON[t.key] || '🏅'}${small ? '' : esc(t.label)}</span>`).join('');
 
 async function renderRanking(period = 'all') {
   setNav('rank');
@@ -1420,7 +1545,7 @@ async function renderRanking(period = 'all') {
   const month = today.slice(0, 7);
   const year = today.slice(0, 4);
   const seq = routeSeq;
-  const { rows } = await load(`/api/ranking?period=${encodeURIComponent(period)}`);
+  const { rows, titles = {} } = await load(`/api/ranking?period=${encodeURIComponent(period)}`);
   if (seq !== routeSeq) return;
   const opts = [['all', '通算'], [year, `${year}年`], [month, `${Number(month.slice(5))}月`]];
   const sortKey = RANK_SORTS.some((x) => x[0] === state.rankSort) ? state.rankSort : 'recovery';
@@ -1468,13 +1593,13 @@ async function renderRanking(period = 'all') {
         <span class="rk-no">${i + 1}</span>
         ${av(r)}
         <span class="rk-main">
-          <span class="rk-top"><a class="one who-link" href="#/u/${r.userId}"><b>${esc(r.name)}</b></a>${r.userId === me ? '<span class="you">あなた</span>' : ''}</span>
+          <span class="rk-top"><a class="one who-link" href="#/u/${r.userId}"><b>${esc(r.name)}</b></a>${r.bot ? '<span class="badge ai">AI</span>' : ''}${titleBadges(titles[r.userId], true)}${r.userId === me ? '<span class="you">あなた</span>' : ''}</span>
           <span class="rk-bar" title="回収率"><i style="width:${Math.min(100, (r.recovery ?? 0) / 2)}%"></i><s></s></span>
         </span>
         <span class="rk-val"><b>${sortFmt(r)}</b><small>${sortKey === 'profit' ? `回収 ${pct(r.recovery)}` : profitHtml(r)}</small></span>
-        <span class="rk-stats"><span>${r.races}R</span><span>的中 ${rp(r.hitRate)}</span><span>◎勝 ${rp(r.honmeiWinRate)}</span><span>◎複 ${rp(r.honmeiTop3Rate)}</span></span>
+        <span class="rk-stats"><span>${r.races}R</span><span>的中 ${rp(r.hitRate)}</span><span>◎勝 ${rp(r.honmeiWinRate)}</span>${sortKey === 'ana' ? `<span>穴 ${r.anaHits || 0}/${r.anaTries || 0}</span>` : `<span>◎複 ${rp(r.honmeiTop3Rate)}</span>`}</span>
       </li>`).join('')}</ol>
-      <p class="hint">バーは回収率（縦線が100%）。回収率 = 払戻 ÷ 購入額、的中 = 買い目を入れたレースで払戻があった割合、◎勝・◎複 = ◎の馬が1着・3着以内だった割合。</p>
+      <p class="hint">バーは回収率（縦線が100%）。回収率 = 払戻 ÷ 購入額、的中 = 買い目を入れたレースで払戻があった割合、◎勝・◎複 = ◎の馬が1着・3着以内だった割合。穴馬 = 5番人気以下に◎か☆を付けて3着以内に来た回数。称号: 🏹穴馬ハンター・👑回収王・🎯本命職人・🌀逆張り王。</p>
     </section>`
     : '<div class="card empty-rank"><b>まだランキングがありません</b><p class="muted">結果が確定したレースの予想がたまると表示されます。</p></div>'}`;
   $app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { state.rankSort = b.dataset.sort; renderRanking(period); }));
@@ -1541,6 +1666,8 @@ async function renderMember(id) {
     ['◎の勝率', pct(st.honmeiWinRate), st.honmei ? `${st.honmeiWin}/${st.honmei}回` : ''],
     ['◎の複勝率', pct(st.honmeiTop3Rate), st.honmei ? `${st.honmeiTop3}/${st.honmei}回` : ''],
     ['予想したレース', `${st.races}<em>R</em>`, '結果確定分'],
+    ['穴馬的中', `${st.anaHits || 0}<em>回</em>`, st.anaTries ? `5番人気以下の◎☆ ${st.anaTries}回中` : '5番人気以下に◎☆で3着内'],
+    ['◎の平均人気', st.honmeiAvgNinki != null ? `${st.honmeiAvgNinki}<em>番人気</em>` : '—', st.honmeiAvgNinki == null ? '' : st.honmeiAvgNinki >= 5 ? '逆張り派' : st.honmeiAvgNinki >= 3 ? 'バランス派' : '人気馬派'],
     ['最高払戻', st.bestPay ? yen(st.bestPay) : '—', st.bestRace ? `${st.bestRace.venue}${st.bestRace.raceNo}R ${st.bestRace.name}` : '', st.bestRace ? `#/r/${st.bestRace.id}/all` : ''],
   ];
   const hist = d.history.map((h) => {
@@ -1562,7 +1689,8 @@ async function renderMember(id) {
     <section class="card mp-head" style="--mc:${color}">
       <span class="mp-avatar" style="background:${color}">${esc(u.name.slice(0, 1))}</span>
       <div class="mp-id">
-        <h1><span class="one">${esc(u.name)}</span>${u.isAdmin ? '<span class="badge">管理者</span>' : ''}${own ? '<span class="you">あなた</span>' : ''}</h1>
+        <h1><span class="one">${esc(u.name)}</span>${u.bot ? '<span class="badge ai">AI</span>' : ''}${u.isAdmin ? '<span class="badge">管理者</span>' : ''}${own ? '<span class="you">あなた</span>' : ''}</h1>
+        ${d.titles?.length ? `<div class="mp-titles">${titleBadges(d.titles)}</div>` : ''}
         <p class="mp-bio">${u.bio ? esc(u.bio) : own ? '<span class="muted">下の「設定」でひとことを書けます</span>' : ''}</p>
         <small>${[sinceText(u.since), `予想 ${d.historyTotal + d.pending}件`, `コメント ${d.comments}件`].filter(Boolean).join('・')}</small>
       </div>
@@ -1574,6 +1702,7 @@ async function renderMember(id) {
     }).join('')}</div>
     <section class="card"><h2>月ごとの収支</h2>${monthlyChart(d.monthly)}
       <p class="hint">結果が確定したレースの買い目の収支です。棒にふれると購入額・払戻額が出ます。</p></section>
+    ${analysisCard(d.analysis, own)}
     <section class="card"><h2>予想の履歴</h2>
       ${hist ? `<div class="mh-list">${hist}</div>` : '<p class="muted">まだ予想がありません。</p>'}
       ${d.pending ? `<p class="hint">ほかに発走前の予想が ${d.pending}件あります（発走すると見られます）。</p>` : ''}
@@ -1636,6 +1765,23 @@ async function renderMember(id) {
   document.getElementById('mp-logout').onclick = () => document.getElementById('logout').click();
 }
 
+// 得意・苦手（芝ダート・距離・競馬場・券種ごとの回収率）
+function analysisCard(a, own) {
+  if (!a) return '';
+  const groups = [['surface', '芝・ダート'], ['dist', '距離'], ['venue', '競馬場'], ['type', '券種']].filter(([k]) => a[k]?.length);
+  if (!groups.length) return '';
+  const row = (x) => {
+    const r = x.recovery ?? 0;
+    const cls = r >= 100 ? 'good' : r >= 70 ? 'mid' : 'bad';
+    return `<li><span class="an-key one">${esc(x.key)}</span><span class="an-bar ${cls}"><i style="width:${Math.min(100, r / 2)}%"></i><s></s></span><b class="an-val">${pct(x.recovery)}</b><small class="an-n">${x.races}R</small></li>`;
+  };
+  return `<section class="card analysis"><h2>${own ? 'あなた' : 'この人'}の得意・苦手</h2>
+    ${a.best || a.worst ? `<div class="an-hl">${a.best ? `<div class="an-pill good"><small>得意</small><b>${esc(a.best.key)}</b><span>回収 ${pct(a.best.recovery)}</span></div>` : ''}${a.worst ? `<div class="an-pill bad"><small>苦手</small><b>${esc(a.worst.key)}</b><span>回収 ${pct(a.worst.recovery)}</span></div>` : ''}</div>` : ''}
+    ${groups.map(([k, l]) => `<h3 class="an-h">${l}</h3><ul class="an-list">${a[k].slice(0, 6).map(row).join('')}</ul>`).join('')}
+    <p class="hint">結果が確定した買い目の回収率です（バーの縦線が100%）。距離は 短距離〜1400m・マイル〜1800m・中距離〜2400m・長距離それ以上。得意・苦手は3レース以上あるものから選びます。</p>
+  </section>`;
+}
+
 async function renderMembers() {
   setNav('members');
   const seq = routeSeq;
@@ -1645,7 +1791,7 @@ async function renderMembers() {
     <div class="mem-grid">${d.members.map((m) => `<a class="card mem ${m.id === state.me.id ? 'me' : ''}" href="#/u/${m.id}">
       <span class="mem-av" style="background:${avatarColor(m)}">${esc(m.name.slice(0, 1))}</span>
       <span class="mem-main">
-        <b><span class="one">${esc(m.name)}</span>${m.isAdmin ? '<span class="badge">管理者</span>' : ''}${m.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
+        <b><span class="one">${esc(m.name)}</span>${m.bot ? '<span class="badge ai">AI</span>' : ''}${titleBadges(m.titles, true)}${m.isAdmin ? '<span class="badge">管理者</span>' : ''}${m.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
         <small class="one">${m.bio ? esc(m.bio) : `予想 ${m.predictions}件`}</small>
       </span>
       <span class="mem-val">${m.races ? `<b class="${m.profit > 0 ? 'plus' : m.profit < 0 ? 'minus' : ''}">${shortYen(m.profit)}</b><small>回収 ${pct(m.recovery)}</small>` : '<small>成績なし</small>'}</span>

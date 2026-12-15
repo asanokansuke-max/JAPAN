@@ -1201,3 +1201,71 @@ a.me-big { color: #3b2f00; }
 .odds-refresh svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .odds-refresh.loading svg { animation: kb-spin .8s linear infinite; }
 @keyframes kb-spin { to { transform: rotate(360deg); } }
+
+/* ---------- リアクション ---------- */
+.react { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.rx, .rx-add { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+  font: inherit; font-size: 13px; line-height: 1; cursor: pointer; color: var(--text); }
+.rx b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.rx.mine { border-color: var(--pink); background: color-mix(in srgb, var(--pink) 12%, var(--card)); }
+.rx-add { color: var(--muted); padding: 0 7px; }
+.rx-add small { font-size: 10px; font-weight: 800; }
+.rx-pick { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; display: flex; gap: 2px; padding: 4px 6px; border-radius: 999px; background: var(--card); box-shadow: 0 6px 20px rgba(0,0,0,.18); border: 1px solid var(--line); }
+.rx-pick button { width: 36px; height: 36px; border: 0; background: none; font-size: 22px; cursor: pointer; border-radius: 50%; }
+.rx-pick button:hover { background: var(--soft); }
+.tk .react { margin-top: 3px; }
+.tk.mine .react { justify-content: flex-end; }
+.tk.mine .rx-pick { left: auto; right: 0; }
+.m-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.m-foot:empty { display: none; }
+.m-share { flex: none; padding: 5px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); font: inherit; font-size: 12px; font-weight: 800; color: var(--text); cursor: pointer; }
+.badge.ai { background: #495057; color: #fff; }
+
+/* ---------- 逆張り ---------- */
+.nk-chip { flex: none; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 800; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.nk-chip.contra { background: #ede4ff; color: #5b2fc9; }
+.contra-note { margin: 8px 0 0; padding: 8px 12px; border-radius: 12px; background: #f4efff; color: #3d1f8c; font-size: 13px; line-height: 1.6; }
+.contra-note b { margin-right: 8px; }
+@media (prefers-color-scheme: dark) { .nk-chip.contra { background: #2e2350; color: #c9b5ff; } .contra-note { background: #241b3f; color: #d9ccff; } }
+:root[data-theme=dark] .nk-chip.contra { background: #2e2350; color: #c9b5ff; }
+:root[data-theme=dark] .contra-note { background: #241b3f; color: #d9ccff; }
+
+/* ---------- 称号 ---------- */
+.title-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
+  background: linear-gradient(135deg, #fff1b8, #ffd23f); color: #5a4200; }
+.title-badge.sm { padding: 0 3px; background: none; font-size: 14px; margin-left: 2px; }
+.mp-titles { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px -4px; }
+
+/* ---------- 得意・苦手 ---------- */
+.an-hl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.an-pill { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 14px; min-width: 0; }
+.an-pill small { font-size: 11px; font-weight: 800; opacity: .8; }
+.an-pill b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-pill span { font-size: 12px; font-weight: 700; }
+.an-pill.good { background: #ffe3ee; color: #a3124a; }
+.an-pill.bad { background: #e2edfd; color: #134a99; }
+@media (prefers-color-scheme: dark) { .an-pill.good { background: #3f1726; color: #ffb3cc; } .an-pill.bad { background: #14284a; color: #a9c8ff; } }
+:root[data-theme=dark] .an-pill.good { background: #3f1726; color: #ffb3cc; }
+:root[data-theme=dark] .an-pill.bad { background: #14284a; color: #a9c8ff; }
+.an-h { margin: 12px 0 6px; font-size: 13px; color: var(--muted); }
+.an-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.an-list li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 56px 32px; align-items: center; gap: 8px; font-size: 13px; }
+.an-key { font-weight: 700; }
+.an-bar { position: relative; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.an-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.an-bar.good i { background: #ff4f8b; } .an-bar.mid i { background: #ffb800; } .an-bar.bad i { background: #2f80ed; }
+.an-bar s { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--muted); opacity: .6; }
+.an-val { text-align: right; font-variant-numeric: tabular-nums; }
+.an-n { color: var(--muted); font-size: 11px; text-align: right; }
+
+/* ---------- 共有カード ---------- */
+.share-img { display: block; width: 100%; max-width: 360px; margin: 0 auto 8px; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.share-btns { display: flex; gap: 8px; justify-content: center; }
+.share-btns .btn { flex: 1; text-align: center; }
+.cs-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cs-sub .cs-bar { flex: 1; min-width: 0; }
+.cs-sub .nk-chip { margin-left: 0; background: rgba(255,255,255,.14); color: rgba(255,255,255,.85); }
+.cs-sub .nk-chip.contra { background: #b69cff; color: #24124f; }
+.sort-tabs { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.sort-tabs button { padding-left: 2px !important; padding-right: 2px !important; white-space: nowrap; font-size: 13px; }
+.cs-sub .rank { flex: none; }
