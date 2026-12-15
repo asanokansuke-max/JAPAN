@@ -58,10 +58,11 @@ export async function fetchOdds(id) {
   if (!o || !race?.entries) return;
   for (const e of race.entries) {
     const x = o.odds[e.umaban];
-    if (x) { e.odds = x.odds; e.ninki = x.ninki; }
+    if (x?.odds) { e.odds = x.odds; e.ninki = x.ninki; }
   }
   race.oddsUpdatedAt = new Date().toISOString();
   save();
+  return race.entries.some((e) => o.odds[e.umaban]?.odds);
 }
 
 // 近5走（全頭ぶんを1ページで取得）

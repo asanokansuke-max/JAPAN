@@ -371,3 +371,26 @@ test('GAS 版: JRA 公式の特別レース登録馬で、先の大レースの�
   const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
   assert.equal(core.races['202606050811'].entrySource, 'jra');
 });
+
+test('GAS 版: みんなが押せる「オッズ更新」（1分に1回まで）', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const admin = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  const token = call('POST', '/api/login', { name: 'はなこ', pin: '5678' }).data.token;
+  const id = '202609050411';
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, admin);
+  // 出馬表がまだのレースでも、押すと出馬表（オッズ入り）を取りに行く
+  const r1 = call('POST', `/api/races/${id}/odds`, null, token);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.data.updated, true);
+  const d = call('GET', `/api/races/${id}`, null, token).data.race;
+  assert.equal(d.entries[0].odds, 2.8);
+  assert.ok(d.oddsUpdatedAt);
+  const r2 = call('POST', `/api/races/${id}/odds`, null, token);
+  assert.equal(r2.data.skipped, true, '続けて押しても取りに行かない');
+  assert.equal(call('POST', '/api/races/000000000000/odds', null, token).status, 404);
+});

@@ -193,6 +193,21 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+app.post('/api/races/:id/odds', auth, wrap(async (req, res) => {
+  const r = getDb().races[req.params.id];
+  if (!r) return res.status(404).json({ error: 'レースが見つかりません' });
+  if (r.result?.confirmed) return res.status(400).json({ error: '結果が確定したレースです' });
+  if (r.oddsUpdatedAt && Date.now() - new Date(r.oddsUpdatedAt).getTime() < 60 * 1000) return res.json({ ok: true, skipped: true, message: 'さっき更新したばかりです。少し待ってからどうぞ' });
+  let got = false;
+  try {
+    if (r.drawFixed !== false && r.entries?.length) got = await scheduler.fetchOdds(r.id);
+    if (!got) { await scheduler.fetchShutuba(r.id); got = getDb().races[r.id]?.entries?.some((e) => e.odds) || false; }
+  } catch (e) {
+    return res.status(502).json({ error: `オッズを取れませんでした（${e.message}）` });
+  }
+  res.json({ ok: true, updated: got, message: got ? 'オッズを更新しました' : 'まだオッズが出ていません' });
+}));
+
 app.post('/api/races/:id/comments', auth, wrap((req, res) => {
   const db = getDb();
   if (!db.races[req.params.id]) throw new Error('レースが見つかりません');

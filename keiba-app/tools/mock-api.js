@@ -81,6 +81,15 @@ function routeApi(method, path, body) {
     } catch (e) { return err(400, e.message); }
     return { data: { ok: true } };
   }
+  m = /^\/api\/races\/(\w+)\/odds$/.exec(p);
+  if (m && method === 'POST') {
+    // 画面確認用: オッズを少し動かす
+    const race = db.races[m[1]];
+    for (const e of race?.entries || []) if (e.odds) e.odds = Math.max(1.1, Math.round(e.odds * (0.85 + Math.random() * 0.3) * 10) / 10);
+    [...(race?.entries || [])].filter((e) => e.odds).sort((a, b) => a.odds - b.odds).forEach((e, i) => { e.ninki = i + 1; });
+    if (race) race.oddsUpdatedAt = new Date().toISOString();
+    return { data: { ok: true, updated: true, message: 'オッズを更新しました' } };
+  }
   m = /^\/api\/races\/(\w+)\/comments$/.exec(p);
   if (m) {
     if (!String(body.text || '').trim()) return err(400, 'コメントを入力してください');

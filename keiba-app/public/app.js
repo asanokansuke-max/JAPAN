@@ -6,6 +6,7 @@ const state = { me: null, info: null, venue: null };
 // ---------- 共通 ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yen = (n) => (n == null ? '-' : `${Number(n).toLocaleString('ja-JP')}円`);
+const fmtOdds = (n) => (n == null ? '-' : Number(n).toFixed(1));
 const pct = (n) => (n == null ? '-' : `${n}%`);
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const fmtDate = (d) => {
@@ -587,6 +588,8 @@ const tabBtn = (key, label, icon, count) => `<button data-tab="${key}">
   <span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${count ? `<span class="cnt">${count}</span>` : ''}</span>
   <span class="tab-label">${label}</span></button>`;
 
+const oddsAtText = (race) => (race.oddsUpdatedAt ? `${race.oddsKind === 'yoso' ? '予想オッズ' : 'オッズ'} ${fmtDateTime(race.oddsUpdatedAt)}更新` : 'オッズはまだ取得していません');
+
 async function renderRace(id, tab) {
   setNav('home');
   const seq = routeSeq;
@@ -633,7 +636,8 @@ async function renderRace(id, tab) {
       ${videoLinks(race, started)}
       ${status}
       ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}
-      ${race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
+      ${entries.length && !race.result?.confirmed && !started ? `<div class="odds-bar"><span class="odds-at" id="odds-at">${oddsAtText(race)}</span><button class="odds-refresh" id="odds-refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>オッズ更新</button></div>`
+        : race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
     </div>
     <div class="tabs" id="tabs" style="--n:${race.result?.order?.length ? 4 : 3}">
       ${tabBtn('card', '出馬表', TAB_ICONS.card)}
@@ -649,14 +653,44 @@ async function renderRace(id, tab) {
     result: () => paneResult(data),
     talk: () => paneTalk(data),
   };
+  let curTab = tab;
   const show = (t) => {
     if (!panes[t]) t = 'card';
+    curTab = t;
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     panes[t]();
     nav.set(`#/r/${id}/${t}`);
   };
   document.getElementById('tabs').onclick = (ev) => { const t = ev.target.closest('[data-tab]')?.dataset.tab; if (t) show(t); };
   show(tab);
+
+  // オッズ更新: 書きかけの印・買い目はそのままで、オッズだけ差し替える
+  document.getElementById('odds-refresh')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    try {
+      const r = await withBusy(btn, () => api(`/api/races/${id}/odds`, { method: 'POST' }));
+      const fresh = await api(`/api/races/${id}`, { quiet: true });
+      if (isDrawFixed(fresh.race.entries || []) !== isDrawFixed(entries) || (fresh.race.entries || []).length !== entries.length) {
+        // 枠順が決まった・出走馬が変わったときは描き直す
+        if (state.dirty && !(await askConfirm('出馬表が更新されました。保存していない印・買い目は消えますが、読み込み直しますか？', '読み込み直す'))) return;
+        route();
+        return;
+      }
+      const byKey = new Map(fresh.race.entries.map((e) => [entryKey(e), e]));
+      for (const e of entries) {
+        const f = byKey.get(entryKey(e));
+        if (f) { e.odds = f.odds; e.ninki = f.ninki; }
+      }
+      race.oddsUpdatedAt = fresh.race.oddsUpdatedAt;
+      race.oddsKind = fresh.race.oddsKind;
+      const at = document.getElementById('odds-at');
+      if (at) at.textContent = oddsAtText(race);
+      if (curTab === 'card') show('card');
+      toast(r.message || 'オッズを更新しました');
+    } catch (e) {
+      toast(e.message);
+    }
+  });
 
   // 前後のレースへすぐ移れるように、先にデータを取っておく
   prefetch([nextRace, prevRace].filter(Boolean).map((r) => `/api/races/${r.id}`));
@@ -835,7 +869,7 @@ function paneCard(data, draft, locked) {
         <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
         <div class="hr-foot">${formChips(e.past)}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
-      ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
+      ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${fmtOdds(e.odds)}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
       <button class="mark-btn ${MARK_CLASS[draft.marks[k]] || ''}" data-key="${esc(k)}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${esc(e.name)}の印">${draft.marks[k] || ''}</button>
     </div>
     ${openPast.has(k) ? pastPanel(e.past, e) : ''}`;
@@ -1109,7 +1143,7 @@ function openWizard(entries, draft, onAdd, oddsKind) {
           return `<button class="pick-row ${on ? 'on' : ''}" data-n="${r.n}" ${dis ? 'disabled' : ''} aria-pressed="${on}">
             <span class="uma w${r.waku}">${r.label}</span>
             <span class="pr-main"><span class="pr-name">${r.mark ? mk(r.mark) : ''}${esc(r.name)}</span><span class="pr-sub">${esc(r.sub)}</span></span>
-            ${r.odds != null ? `<span class="pr-odds"><b>${r.odds}</b><small>${r.ninki ? `${r.ninki}人気` : ''}</small></span>` : ''}
+            ${r.odds != null ? `<span class="pr-odds"><b>${fmtOdds(r.odds)}</b><small>${r.ninki ? `${r.ninki}人気` : ''}</small></span>` : ''}
             <span class="pr-check ${st.multi ? '' : 'radio'}"></span>
           </button>`;
         }).join('')}</div>`;

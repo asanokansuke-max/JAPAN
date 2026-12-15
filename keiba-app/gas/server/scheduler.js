@@ -91,7 +91,9 @@ export function queueLookahead() {
 
 export function fetchShutuba(id) {
   const r = parseShutuba(fetchText(urls.shutuba(id)), id);
-  return applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba' } : r);
+  const hasOdds = r.entries?.some((e) => e.odds);
+  applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba', ...(hasOdds ? { oddsUpdatedAt: nowIso() } : {}) } : r);
+  return !!hasOdds;
 }
 
 // ---------- JRA 公式「特別レース登録馬」 ----------
@@ -186,19 +188,22 @@ function applyShutuba(id, r) {
 
 export function fetchOdds(id) {
   const o = parseOdds(fetchText(urls.odds(id)));
+  let got = false;
   withLock((core) => {
     const file = readRaceFile(core, id);
     const lite = core.races[id];
     if (lite) lite.oddsUpdatedAt = nowIso();
     if (!o || !file?.entries || !lite) return;
-    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) lite.oddsKind = o.status === 'yoso' ? 'yoso' : 'live';
+    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) { lite.oddsKind = o.status === 'yoso' ? 'yoso' : 'live'; got = true; }
     for (const e of file.entries) {
       const x = o.odds[e.umaban];
-      if (x) { e.odds = x.odds; e.ninki = x.ninki; }
+      // 発売前は 0.0 が返るので、予想オッズを消さない
+      if (x?.odds) { e.odds = x.odds; e.ninki = x.ninki; }
     }
     writeRaceFile(core, id, file);
     deriveFromEntries(lite, file.entries);
   });
+  return got;
 }
 
 export function fetchPast(id) {

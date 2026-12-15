@@ -178,6 +178,25 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   });
 });
 
+// みんなが押せる「オッズ更新」（同じレースは1分に1回まで）
+on('POST', /^\/api\/races\/(\w+)\/odds$/, {}, ({ core, params }) => {
+  const id = params[0];
+  const r = core.races[id];
+  if (!r) fail(404, 'レースが見つかりません');
+  if (r.result?.confirmed) fail(400, '結果が確定したレースです');
+  const last = r.oddsUpdatedAt ? Date.now() - new Date(r.oddsUpdatedAt).getTime() : Infinity;
+  if (last < 60 * 1000) return { ok: true, skipped: true, message: 'さっき更新したばかりです。少し待ってからどうぞ' };
+  let got = false;
+  try {
+    if (r.drawFixed !== false && r.hasEntries) got = scheduler.fetchOdds(id);
+    // 発売前・枠順確定前は出馬表の「予想オッズ」を取り直す
+    if (!got) got = scheduler.fetchShutuba(id);
+  } catch (e) {
+    fail(502, `オッズを取れませんでした（${e.message || e}）`);
+  }
+  return { ok: true, updated: got, message: got ? 'オッズを更新しました' : 'まだオッズが出ていません' };
+});
+
 on('POST', /^\/api\/races\/(\w+)\/comments$/, {}, ({ user, params, body }) => {
   const text = String(body.text || '').trim().slice(0, 500);
   if (!text) fail(400, 'コメントを入力してください');
