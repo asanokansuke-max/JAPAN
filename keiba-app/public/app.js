@@ -820,9 +820,9 @@ function rankClass(p) {
   if (p.rank == null) return 'fx';
   return p.rank <= 3 ? `f${p.rank}` : p.rank <= 5 ? 'f4' : 'f9';
 }
-function formChips(past) {
+function formChips(past, max = 5) {
   if (!past?.length) return '<span class="form none">近走なし</span>';
-  return `<span class="form" aria-label="近走の着順 ${past.map((p) => p.rankText || '-').join('、')}">${past.slice(0, 5).map((p) => `<i class="${rankClass(p)}">${p.rank ?? esc((p.rankText || '-').slice(0, 1))}</i>`).join('')}</span>`;
+  return `<span class="form" aria-label="近走の着順 ${past.map((p) => p.rankText || '-').join('、')}">${past.slice(0, max).map((p) => `<i class="${rankClass(p)}">${p.rank ?? esc((p.rankText || '-').slice(0, 1))}</i>`).join('')}</span>`;
 }
 function pastDate(d) {
   const [y, m, day] = d.split('-');
@@ -891,9 +891,9 @@ function horseLinks(e) {
     : ext(NK.search, 'netkeiba で馬を探す')}${e.name ? ytLink(`${e.name} 競馬`, 'この馬の映像') : ''}</div>`;
 }
 
-function pastPanel(past, e) {
-  if (!past?.length) return `<div class="hr-past">${jockeyPanel(e)}<p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p>${horseLinks(e)}</div>`;
-  return `<div class="hr-past">${jockeyPanel(e)}${past.map((p, i) => `
+function pastPanel(past, e, who = '') {
+  if (!past?.length) return `<div class="hr-past">${who}${jockeyPanel(e)}<p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p>${horseLinks(e)}</div>`;
+  return `<div class="hr-past">${who}${jockeyPanel(e)}${past.map((p, i) => `
     <div class="pr">
       <span class="pr-rank ${rankClass(p)}"><b>${esc(p.rankText || '-')}</b>${p.rank ? '<small>着</small>' : ''}</span>
       <div class="pr-body">
@@ -913,9 +913,25 @@ function pastPanel(past, e) {
 const MARK_CLASS = { '◎': 'm1', '○': 'm2', '▲': 'm3', '△': 'm4', '☆': 'm5', '✓': 'm6' };
 const mk = (m) => (m ? `<span class="mk ${MARK_CLASS[m] || ''}">${m}</span>` : '');
 
-function summaryMarks(s) {
-  if (!s) return '';
-  return MARK_ORDER.filter((m) => s[m]).map((m) => `<span class="sm">${mk(m)}<b>${s[m]}</b></span>`).join('');
+// みんなの印を、重ねた小さな丸で（強い印から最大3つ。残りは +N）
+//   ai: AI の印（AI のぶんは s から引いて、黒い縁の丸で同じ列に入れる）。aiHidden なら AI のぶんは出さない
+function summaryMarks(s, ai = null, aiHidden = false) {
+  const cnt = { ...(s || {}) };
+  if (ai && cnt[ai]) cnt[ai] -= 1;
+  const all = MARK_ORDER.flatMap((m) => [...(ai === m && !aiHidden ? [{ m, ai: true }] : []), ...Array(Math.max(cnt[m] || 0, 0)).fill({ m })]);
+  if (!all.length) return '';
+  const shown = all.slice(0, 3);
+  const rest = all.length - shown.length;
+  const label = all.map((x) => (x.ai ? `AI${x.m}` : x.m)).join(' ');
+  return `<span class="crowd" title="みんなの印 ${label}" aria-label="みんなの印 ${label}">${shown.map((x) => (x.ai ? mk(x.m).replace('class="mk ', 'class="mk is-ai ') : mk(x.m))).join('')}${rest > 0 ? `<em>+${rest}</em>` : ''}</span>`;
+}
+
+// 誰がどの印を付けたか（近走を開いたときに出す）
+function whoMarked(preds, k) {
+  const list = (preds || []).filter((p) => p.marks?.[k]).map((p) => ({ m: p.marks[k], name: p.user?.bot ? 'AI' : p.user?.name || '?' }))
+    .sort((a, b) => MARK_ORDER.indexOf(a.m) - MARK_ORDER.indexOf(b.m));
+  if (!list.length) return '';
+  return `<div class="who-marks"><span class="muted small">みんなの印</span>${list.map((x) => `<span class="wm">${mk(x.m)}${esc(x.name)}</span>`).join('')}</div>`;
 }
 
 const BET_HINT = {
@@ -978,7 +994,6 @@ function paneCard(data, draft, locked) {
   // AI予想の印（参考）。隠す設定もできる
   const aiPred = data.predictions?.find((p) => p.user?.bot);
   const hideAi = localStorage.getItem(AI_HIDE_KEY) === '1';
-  const aiMarks = aiPred && !hideAi ? aiPred.marks || {} : {};
   const aiLine = aiPred ? `<div class="ai-line ${hideAi ? 'off' : ''}">
       <span class="badge ai">AI</span>
       ${hideAi ? '<span class="ai-txt muted">AI予想の印を隠しています</span>'
@@ -988,8 +1003,7 @@ function paneCard(data, draft, locked) {
 
   const rows = list.map((e) => {
     const k = entryKey(e);
-    const sm = summaryMarks(markSummary[k]);
-    const am = aiMarks[k];
+    const sm = summaryMarks(markSummary[k], aiPred?.marks?.[k] || null, hideAi);
     const pop = e.ninki && e.ninki <= 3 ? `pop pop${e.ninki}` : 'pop';
     return `
     <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[k] ? 'marked' : ''} ${openPast.has(k) ? 'open' : ''}" data-row="${esc(k)}" tabindex="0" role="button" aria-expanded="${openPast.has(k)}" aria-label="${esc(e.name)}の近走を${openPast.has(k) ? '閉じる' : '見る'}">
@@ -997,12 +1011,12 @@ function paneCard(data, draft, locked) {
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
         <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockeyFull || e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
-        <div class="hr-foot">${formChips(e.past)}${am ? `<span class="ai-mk" title="AI予想の印">AI${am}</span>` : ''}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
+        <div class="hr-foot ${sm ? 'has-crowd' : ''}">${formChips(e.past, sm ? 4 : 5)}${sm}</div>
       </div>
       ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${fmtOdds(e.odds)}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
       <button class="mark-btn ${MARK_CLASS[draft.marks[k]] || ''}" data-key="${esc(k)}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${esc(e.name)}の印">${draft.marks[k] || ''}</button>
     </div>
-    ${openPast.has(k) ? pastPanel(e.past, e) : ''}`;
+    ${openPast.has(k) ? pastPanel(e.past, e, whoMarked(data.predictions, k)) : ''}`;
   }).join('');
 
   pane.innerHTML = `
@@ -1017,7 +1031,7 @@ function paneCard(data, draft, locked) {
       ${fixed ? '' : `<div class="predraw-note"><b>枠順が決まる前の出走予定馬です</b>印はもう付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後に作れます。${race.entrySource === 'jra' ? `<span class="src-note">JRA公式「特別レース登録馬」より${race.entryNote ? `（${esc(race.entryNote)}）` : ''}。登録馬は出走できる頭数より多いことがあり、騎手は出馬表が出てから入ります。</span>` : ''}</div>`}
       ${aiLine}
       <div class="hr-list">${rows}</div>
-      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。<button type="button" class="help-link inline" data-help="marks">印の意味</button></p>
+      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走と、誰がどの印を付けたかが開きます。着順の横の小さい丸がみんなの印です（黒い縁は AI）。バーは単勝オッズから見た人気の強さです。<button type="button" class="help-link inline" data-help="marks">印の意味</button></p>
     </div>` : ''}
     <div class="card">
       <h2>🎫 買い目</h2>
