@@ -1052,3 +1052,13 @@ a.me-big { color: #3b2f00; }
 .mem-val { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
 .mem-val small { font-size: 11px; color: var(--muted); }
 #toast { width: max-content; max-width: calc(100% - 32px); }
+
+/* YouTube の映像リンク */
+.yt { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 4px 10px 4px 6px; border-radius: 999px; background: #ff0033; color: #fff;
+  font-size: 12px; font-weight: 800; text-decoration: none; white-space: nowrap; line-height: 1.2; }
+.yt svg { width: 16px; height: 16px; fill: currentColor; }
+.yt.sm { margin-left: auto; padding: 2px 8px 2px 4px; font-size: 11px; }
+.yt.sm svg { width: 14px; height: 14px; }
+.vid-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; position: relative; z-index: 1; }
+.vid-links .yt { background: rgba(255, 255, 255, .92); color: #d6002a; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.pr-links .yt { margin-left: 2px; }

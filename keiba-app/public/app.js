@@ -524,6 +524,7 @@ async function renderRace(id, tab) {
       ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
+      ${videoLinks(race, started)}
       ${status}
       ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}
       ${race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
@@ -579,12 +580,35 @@ const NK = {
   race: (id) => `https://db.netkeiba.com/race/${encodeURIComponent(id)}/`,
   search: 'https://db.netkeiba.com/?pid=horse_top',
 };
+// YouTube の検索へ（JRA 公式チャンネルは重賞の映像を上げている。条件戦は日付・場・R で探す）
+const YT = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+const GENERIC_RACE = /(新馬|未勝利|勝クラス|オープン|以上|歳)$/;
+const isNamedRace = (name) => !!name && !GENERIC_RACE.test(name.replace(/\s/g, ''));
+function raceVideoQuery({ date, venue, name, raceNo }) {
+  const [y, m, d] = (date || '').split('-');
+  if (isNamedRace(name)) return `${y || ''} ${name}`.trim();
+  return `${y ? `${y}年${Number(m)}月${Number(d)}日` : ''} ${venue || ''}${raceNo ? `${raceNo}R` : ''} ${name || ''}`.trim();
+}
+const ytLink = (q, text, cls = '') => `<a class="yt ${cls}" href="${esc(YT(q))}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.5v9l7.5-4.5z"/></svg>${text}</a>`;
+
 const ext = (href, text, cls = '') => `<a class="ext ${cls}" href="${esc(href)}" target="_blank" rel="noopener">${text}<span aria-hidden="true">↗</span></a>`;
+
+// レースの映像: このレース（発走後）・昨年の同じレース・過去の同じレース
+function videoLinks(race, started) {
+  const y = Number((race.date || '').slice(0, 4));
+  const links = [];
+  if (started || race.result?.confirmed) links.push(ytLink(raceVideoQuery(race), 'このレースの映像'));
+  if (isNamedRace(race.name) && y) {
+    links.push(ytLink(`${y - 1} ${race.name}`, `${y - 1}年の${race.name}`));
+    links.push(ytLink(`${race.name} JRA`, '過去の映像を探す'));
+  }
+  return links.length ? `<div class="vid-links">${links.join('')}</div>` : '';
+}
 
 function horseLinks(e) {
   return `<div class="pr-links">${e.horseId
     ? `${ext(NK.horse(e.horseId), '全成績・プロフィール')}${ext(NK.pedigree(e.horseId), '血統')}`
-    : ext(NK.search, 'netkeiba で馬を探す')}</div>`;
+    : ext(NK.search, 'netkeiba で馬を探す')}${e.name ? ytLink(`${e.name} 競馬`, 'この馬の映像') : ''}</div>`;
 }
 
 function pastPanel(past, e) {
@@ -593,7 +617,7 @@ function pastPanel(past, e) {
     <div class="pr">
       <span class="pr-rank ${rankClass(p)}"><b>${esc(p.rankText || '-')}</b>${p.rank ? '<small>着</small>' : ''}</span>
       <div class="pr-body">
-        <div class="pr-l1"><span class="pr-when">${i === 0 ? '前走' : `${i + 1}走前`}</span>${p.raceId ? `<a class="one race-link" href="${esc(NK.race(p.raceId))}" target="_blank" rel="noopener">${esc(p.race)}</a>` : `<b class="one">${esc(p.race)}</b>`}${p.grade ? grade(p.grade) : ''}</div>
+        <div class="pr-l1"><span class="pr-when">${i === 0 ? '前走' : `${i + 1}走前`}</span>${p.raceId ? `<a class="one race-link" href="${esc(NK.race(p.raceId))}" target="_blank" rel="noopener">${esc(p.race)}</a>` : `<b class="one">${esc(p.race)}</b>`}${p.grade ? grade(p.grade) : ''}${p.date ? ytLink(raceVideoQuery({ date: p.date, venue: p.venue, name: p.race, raceNo: p.raceId ? Number(p.raceId.slice(-2)) : null }), '映像', 'sm') : ''}</div>
         <div class="pr-meta">${[
           `${pastDate(p.date)} ${esc(p.venue)}`, esc(p.course), p.baba && esc(p.baba),
           `${p.headcount ?? '-'}頭${p.umaban ?? '-'}番`, p.ninki && `<b>${p.ninki}人気</b>`, esc(`${p.jockey}${p.weight ? ` ${p.weight}` : ''}`),
