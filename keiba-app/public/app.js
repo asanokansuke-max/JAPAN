@@ -1497,9 +1497,9 @@ function aiNote(data) {
   if (!state.info?.ai || data.started || data.predictions.some((p) => p.user?.bot)) return '';
   const tomorrow = new Date(Date.parse(`${state.info.today}T12:00:00+09:00`) + 86400000).toISOString().slice(0, 10);
   if (!isDrawFixed(race.entries) || race.date > tomorrow) {
-    return '<p class="ai-note"><span class="badge ai">AI</span>AI予想は、枠順が決まったあと<b>レースの前日</b>から出ます。</p>';
+    return '<p class="ai-note"><span class="badge ai">AI</span><span><i>AI予想は、</i><i>枠順が決まったあと</i><b>レースの前日</b><i>から出ます。</i></span></p>';
   }
-  return '<p class="ai-note"><span class="badge ai">AI</span>AI予想はオッズが出しだい、ここと出馬表に出ます。</p>';
+  return '<p class="ai-note"><span class="badge ai">AI</span><span><i>AI予想はオッズが出しだい、</i><i>ここと出馬表に出ます。</i></span></p>';
 }
 
 // ---------- 的中・大外れの共有カード（画像） ----------

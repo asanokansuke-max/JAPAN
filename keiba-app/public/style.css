@@ -16,7 +16,7 @@
 
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; overflow-x: hidden; overscroll-behavior-x: none; } /* iPhone で横にずれないように */
-body { margin: 0; background: var(--bg); color: var(--text); overflow-x: clip;
+body { line-break: strict; word-break: auto-phrase; margin: 0; background: var(--bg); color: var(--text); overflow-x: clip;
   font: 500 15px/1.6 "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", system-ui, sans-serif; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -145,7 +145,7 @@ tr.pop1 .odds { color: var(--pink); }
 .summary-marks .sm { margin: 1px 3px 1px 0; }
 .sm { display: inline-flex; align-items: center; margin-right: 4px; font-size: 12px; }
 .sm .mk { width: 18px; height: 18px; font-size: 11px; margin-right: 1px; }
-.hint { color: var(--muted); font-size: 12px; margin: 8px 14px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.hint { color: var(--muted); font-size: 12px; margin: 8px 14px 12px; display: block; text-wrap-style: pretty; }
 .builder .hint { margin: 6px 2px 10px; }
 
 /* 買い目リスト */
@@ -337,7 +337,7 @@ details.venue:nth-of-type(3n) .venue-name { background: var(--pink); color: #fff
 .combo .uma { min-width: 28px; height: 28px; font-size: 13px; }
 .combo i { font-style: normal; color: var(--muted); font-weight: 800; font-size: 12px; }
 .pay-amt { text-align: right; font-size: 16px; }
-.pay-legend { gap: 6px; margin: 12px 0 0; }
+.pay-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; }
 .pay-legend .pay { font-size: 11px; }
 
 @media (max-width: 560px) {
@@ -370,7 +370,7 @@ body.lock { overflow: hidden; }
 .w-steps { display: flex; list-style: none; margin: 0; padding: 0 14px 12px; gap: 4px; background: var(--card); overflow-x: auto; scrollbar-width: none; counter-reset: s; }
 .w-steps li { flex: 1 0 auto; text-align: center; font-size: 12px; font-weight: 800; color: var(--muted); padding: 6px 8px; border-radius: 999px; background: var(--soft); white-space: nowrap; counter-increment: s; }
 .w-steps li::before { content: counter(s) " "; opacity: .6; }
-.w-steps li.done { background: color-mix(in srgb, var(--green) 18%, var(--card)); color: var(--green-d); }
+.w-steps li.done { background: color-mix(in srgb, var(--green) 18%, var(--card)); color: color-mix(in srgb, var(--green) 70%, var(--text)); }
 .w-steps li.now { background: var(--green); color: #fff; }
 .sheet-body { flex: 1; overflow-y: auto; padding: 16px 14px 20px; overscroll-behavior: contain; }
 .sheet-foot { display: flex; gap: 10px; padding: 12px 14px; background: var(--card); border-top: 2px solid var(--line); }
@@ -387,7 +387,7 @@ body.lock { overflow: hidden; }
 .methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .method { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px; border-radius: 16px; background: var(--card); cursor: pointer; text-align: left;
   border: 2px solid var(--line); }
-.method b { font-size: 18px; }
+.method b { font-size: clamp(14px, 4.3vw, 18px); white-space: nowrap; letter-spacing: -.01em; }
 .method small { font-size: 12px; color: var(--muted); }
 .method.on { background: var(--green); border-color: var(--green-d); color: #fff; }
 .method.on small { color: rgba(255,255,255,.85); }
@@ -702,7 +702,7 @@ table.entries { table-layout: fixed; }
 .m-avatar { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; color: #fff; font-weight: 800; font-size: 19px; text-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .m-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .m-who b { font-size: 17px; }
-.m-who small { font-size: 11px; color: var(--muted); }
+.m-who small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .you { font-size: 10px; font-weight: 800; color: #fff; background: var(--green); border-radius: 5px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
 .m-money { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .m-money b { font-size: 20px; white-space: nowrap; }
@@ -1280,6 +1280,8 @@ a.me-big { color: #3b2f00; }
 /* AI予想の案内 */
 .ai-note { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; background: color-mix(in srgb, #495057 8%, transparent); }
 .ai-note .badge { flex: none; }
+.ai-note > span { text-wrap-style: balance; }
+.ai-note > span > i, .ai-note > span > b { font-style: normal; white-space: nowrap; }
 
 /* AI予想の印（出馬表） */
 .ai-line { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, #495057 8%, transparent); }
@@ -1315,3 +1317,10 @@ a.me-big { color: #3b2f00; }
 #boot-loading { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 30vh auto 0; padding: 0 24px; font-size: 14px; font-weight: 700; text-align: center; line-height: 1.6; }
 #boot-loading::before { flex: none; }
 #boot-loading::before { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--green, #00a862); border-right-color: transparent; animation: ptr-spin .7s linear infinite; }
+
+/* ---------- 中途半端な改行をしない ---------- */
+/* 見出し・短いラベルは行の長さをそろえ、1〜2文字だけ次の行に落ちないように */
+h1, h2, h3, b, strong, small, .sub, .notice, label, button { text-wrap-style: balance; }
+p, li, dd { text-wrap-style: pretty; }
+/* 文中の太字（キーワード）は途中で切らない */
+p b, .hint b, li > span b { white-space: nowrap; }
