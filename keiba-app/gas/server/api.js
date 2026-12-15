@@ -196,8 +196,8 @@ on('POST', /^\/api\/races\/(\w+)\/odds$/, {}, ({ core, params }) => {
   if (last < 60 * 1000) return { ok: true, skipped: true, message: 'さっき更新したばかりです。少し待ってからどうぞ' };
   let got = false;
   try {
-    if (r.drawFixed !== false && r.hasEntries) got = scheduler.fetchOdds(id);
-    // 発売前・枠順確定前は出馬表の「予想オッズ」を取り直す
+    // 予想オッズ（発売前・枠順確定前も）・本当のオッズはオッズAPIから。取れなければ出馬表を取り直す
+    if (r.hasEntries) got = scheduler.fetchOdds(id);
     if (!got) got = scheduler.fetchShutuba(id);
   } catch (e) {
     fail(502, `オッズを取れませんでした（${e.message || e}）`);

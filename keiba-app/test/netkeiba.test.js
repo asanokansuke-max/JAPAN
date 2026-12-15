@@ -31,6 +31,7 @@ test('出馬表', () => {
   assert.equal(r.date, '2026-12-20');
   assert.equal(r.startTime, '15:40');
   assert.equal(r.baba, '良');
+  assert.deepEqual(r.entries.slice(0, 2).map((e) => e.oddsKey), [1, 2]); // オッズAPIの番号（odds-1_01）
   assert.equal(r.weather, '晴');
   assert.equal(r.entries.length, 3);
   const [a, b, c] = r.entries;

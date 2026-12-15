@@ -138,6 +138,8 @@ export function parseShutuba(html, id) {
     if ((v == null || v <= 0) && oddsCol >= 0) v = toNum(clean(cellAt($tr, oddsCol)?.text()));
     return v != null && v > 0 ? v : null;
   };
+  // オッズ欄の <span id="odds-1_8">: オッズAPIの馬の番号（枠順確定前は仮の番号、確定後は馬番）
+  const oddsKeyOf = ($tr) => toNum((/odds-1_(\d+)/.exec($tr.find('[id^="odds-1_"]').first().attr('id') || '') || [])[1]) ?? undefined;
 
   const entries = [];
   $('tr.HorseList').each((_, tr) => {
@@ -161,6 +163,7 @@ export function parseShutuba(html, id) {
       trainer: clean($tr.find('td.Trainer').text()).replace(/^(美浦|栗東|地方|海外)\s*/, ''),
       bodyWeight: clean($tr.find('td.Weight').text()),
       odds,
+      oddsKey: oddsKeyOf($tr),
       ninki: toNum(clean($tr.find('.Popular_Ninki, td.Popular_Ninki').first().text())),
       scratched: /Cancel/.test($tr.attr('class') || '') || /取消|除外/.test($tr.text()),
     });
@@ -184,7 +187,7 @@ export function parseShutuba(html, id) {
         jockey: clean($tr.find('a[href*="/jockey/"]').first().text()),
         jockeyId: jockeyIdOf($tr.find('a[href*="/jockey/"]').first().attr('href')),
         trainer: clean($tr.find('a[href*="/trainer/"]').first().text()),
-        bodyWeight: '', odds: oddsOf($tr), ninki: null, scratched: /取消|除外|回避/.test(text),
+        bodyWeight: '', odds: oddsOf($tr), oddsKey: oddsKeyOf($tr), ninki: null, scratched: /取消|除外|回避/.test(text),
       });
     });
   }

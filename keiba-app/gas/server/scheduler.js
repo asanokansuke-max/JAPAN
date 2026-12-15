@@ -20,6 +20,7 @@ import { jraUrls, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } f
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 const age = (iso) => (iso ? Date.now() - new Date(iso).getTime() : Infinity);
 const nowIso = () => new Date().toISOString();
 
@@ -103,7 +104,8 @@ export function fetchJockey(id) {
   const name = parseJockeyName(fetchText(urls.jockey(id)));
   withLock((core) => {
     core.meta.jockeys ||= {};
-    core.meta.jockeys[id] = name || '';
+    core.meta.jockeyMiss ||= {};
+    if (name) { core.meta.jockeys[id] = name; delete core.meta.jockeyMiss[id]; } else core.meta.jockeyMiss[id] = nowIso();
     core.meta.jockeyQueue = (core.meta.jockeyQueue || []).filter((x) => x !== id);
   });
   return !!name;
@@ -206,9 +208,14 @@ function applyShutuba(id, r) {
       file.entries = r.entries;
       writeRaceFile(core, id, file);
       // 騎手のフルネームを調べる順番待ちに入れる
+      // （読めなかった騎手は2日たったらもう一度）
       const jk = (core.meta.jockeys ||= {});
+      const miss = (core.meta.jockeyMiss ||= {});
       const q = (core.meta.jockeyQueue ||= []);
-      for (const e of r.entries) if (e.jockeyId && !(e.jockeyId in jk) && !q.includes(e.jockeyId)) q.push(e.jockeyId);
+      for (const e of r.entries) {
+        const id = e.jockeyId;
+        if (id && !jk[id] && !(miss[id] && age(miss[id]) < 2 * DAY) && !q.includes(id)) q.push(id);
+      }
     }
     const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
     deriveFromEntries(lite, file.entries);
@@ -221,21 +228,30 @@ function applyShutuba(id, r) {
   });
 }
 
+// オッズAPIの馬の番号: 枠順確定後は馬番、確定前は出馬表の odds-1_N の N（仮の番号）
+const oddsKeyOf = (e) => e.umaban ?? e.oddsKey;
+
 export function fetchOdds(id) {
   const has = (x) => x && Object.values(x.odds).some((v) => v.odds);
   let o = parseOdds(fetchText(urls.odds(id, 'init')));
   if (!has(o)) o = parseOdds(fetchText(urls.odds(id, 'update'))) || o;
+  // 仮の番号をまだ持っていない（古い取り込み・JRA の登録馬）なら、先に出馬表を取り直す
+  if (has(o)) {
+    const cur = readRaceFile(loadCore(), id);
+    if (cur?.entries?.length && !cur.entries.some((e) => oddsKeyOf(e) != null)) fetchShutuba(id);
+  }
   let got = false;
   withLock((core) => {
     const file = readRaceFile(core, id);
     const lite = core.races[id];
     if (lite) lite.oddsUpdatedAt = nowIso();
     if (!o || !file?.entries || !lite) return;
-    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) { lite.oddsKind = o.status === 'yoso' || lite.date > todayJst() ? 'yoso' : 'live'; got = true; }
+    const hit = (e) => (oddsKeyOf(e) != null ? o.odds[oddsKeyOf(e)] : null);
+    if (file.entries.some((e) => hit(e)?.odds)) { lite.oddsKind = o.status === 'yoso' || lite.date > todayJst() ? 'yoso' : 'live'; got = true; }
     for (const e of file.entries) {
-      const x = o.odds[e.umaban];
-      // 発売前は 0.0 が返るので、予想オッズを消さない
-      if (x?.odds) { e.odds = x.odds; e.ninki = x.ninki; }
+      const x = hit(e);
+      // 発売前は 0.0 が返ることがあるので、取れている予想オッズを消さない
+      if (x?.odds) { e.odds = x.odds; e.ninki = x.ninki || e.ninki; }
     }
     writeRaceFile(core, id, file);
     deriveFromEntries(lite, file.entries);
@@ -309,11 +325,12 @@ export function planJobs(core, now = Date.now()) {
       jobs.push({ kind: 'past', id: r.id });
     }
     const post = r.postAt ? new Date(r.postAt).getTime() : null;
-    // 当日は本当のオッズ、前日（枠順確定後）は予想オッズを取りに行く
-    const isTomorrow = r.date === addDays(today, 1) && r.drawFixed;
-    if (post && now < post && r.hasEntries && ((r.date === today && nowJstTime >= '07:30') || isTomorrow)) {
-      const interval = isTomorrow ? 3 * HOUR : post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
-      if (age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
+    // 当日は本当のオッズ。前日までは予想オッズ（明日は3時間ごと、2週間先までは6時間ごと。枠順確定前も取れる）
+    if (r.hasEntries && !r.result?.confirmed && (!post || now < post)) {
+      const ahead = r.date > today && r.date <= addDays(today, 14);
+      const interval = r.date === today ? (post && post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR)
+        : r.date === addDays(today, 1) ? 3 * HOUR : 6 * HOUR;
+      if (((r.date === today && nowJstTime >= '07:30') || ahead) && age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
     }
     // AI予想（通信なし）: 枠順が決まった前日から出し、発走が近づくほど細かく出し直す
     //   前日〜発走6時間前は3時間ごと、1時間前までは1時間ごと、それ以降は15分ごと（発走2分前まで）
@@ -353,7 +370,7 @@ function markFailed(job, message) {
     if (job.kind === 'probe') delete core.meta.probe[job.id];
     if (job.kind === 'jraIndex') core.meta.jraAt = new Date(Date.now() - 10 * HOUR).toISOString();
     if (job.kind === 'jra' && core.meta.jra) delete core.meta.jra[job.id];
-    if (job.kind === 'jockey') { (core.meta.jockeys ||= {})[job.id] = ''; core.meta.jockeyQueue = (core.meta.jockeyQueue || []).filter((x) => x !== job.id); }
+    if (job.kind === 'jockey') { (core.meta.jockeyMiss ||= {})[job.id] = nowIso(); core.meta.jockeyQueue = (core.meta.jockeyQueue || []).filter((x) => x !== job.id); }
     const r = core.races[job.id];
     if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
     if (!r) return;
@@ -485,6 +502,17 @@ export function probeReport(date) {
   out.push('', `先の大レースの候補（11R）: ${ahead.map((x) => `${x.id}(${x.date.slice(5)})`).join(', ') || 'なし'}`);
   const big = Object.values(core.races).filter((r) => r.date > addDays(todayJst(), 6) && r.hasEntries);
   out.push(`見つかっている先のレース: ${big.map((r) => `${r.date.slice(5)} ${r.name || r.id}`).join(' / ') || 'なし'}`);
+  // 騎手のフルネーム
+  const jk = core.meta.jockeys || {};
+  const missIds = Object.keys(core.meta.jockeyMiss || {}).concat(Object.keys(jk).filter((k) => !jk[k]));
+  out.push('', `■ 騎手のフルネーム: 分かった ${Object.values(jk).filter(Boolean).length}人 / 読めなかった ${new Set(missIds).size}人 / 順番待ち ${(core.meta.jockeyQueue || []).length}人`);
+  const okId = Object.keys(jk).find((k) => jk[k]);
+  for (const id of [...new Set(missIds)].slice(0, 2).concat(okId ? [okId] : [])) {
+    const url = urls.jockey(id);
+    const page = rawFetch(url);
+    const h1 = (/<h1[^>]*>([\s\S]{0,160}?)<\/h1>/i.exec(page.text) || [])[1] || '';
+    out.push(`${id}${jk[id] ? `（${jk[id]}）` : ''}: HTTP ${page.code} / タイトル: ${titleOf(page.text) || 'なし'} / h1: ${strip(h1).slice(0, 80) || 'なし'} / 読み取り: ${page.code === 200 ? parseJockeyName(page.text) || '読めない' : '-'}`);
+  }
   const races = Object.values(core.races).filter((r) => r.date === date);
   out.push('', `アプリに入っているこの日のレース ${races.length}件（出走予定馬あり ${races.filter((r) => r.hasEntries).length}）/ 確認待ち ${Object.values(core.meta.probe || {}).filter((d) => d === date).length}件`);
   return out.join('\n');
