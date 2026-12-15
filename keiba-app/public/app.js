@@ -1385,10 +1385,21 @@ function paneAll(data) {
   });
 }
 
+// スマホで開いているか（外のサイトはスマホ版へ飛ばす）
+const isPhone = () => /iPhone|iPod|Android.+Mobile|Mobile.+Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 600);
+// netkeiba のスマホ版の URL（race.netkeiba.com → race.sp.netkeiba.com、db.netkeiba.com → db.sp.netkeiba.com）
+//   （GAS 版は「//」を含む正規表現が使えないので、文字列の置き換えで）
+const spNetkeiba = (url) => String(url).replace('race.netkeiba.com/', 'race.sp.netkeiba.com/').replace('db.netkeiba.com/', 'db.sp.netkeiba.com/');
+// 外への netkeiba のリンクは、スマホなら押した瞬間にスマホ版へ書き換える
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('a[href*="netkeiba.com/"]');
+  if (a && isPhone()) a.href = spNetkeiba(a.href);
+}, true);
+
 // JRA 公式のページ。JRA のページは URL では開けず（エラー013）、cname を POST で送って開く。
 //   結果が出たら「レース結果」、枠順確定後は「出馬表」、確定前は「特別レース登録馬」（分かればそのレースの頁）
 function jraLink(race, started) {
-  const base = 'https://www.jra.go.jp/JRADB/';
+  const base = isPhone() ? 'https://sp.jra.jp/JRADB/' : 'https://www.jra.go.jp/JRADB/';
   if (race.result?.order?.length || started) return { action: `${base}accessS.html`, cname: 'pw01sli00/AF' };
   if (isDrawFixed(race.entries)) return { action: `${base}accessD.html`, cname: 'pw01dli00/F3' };
   return { action: `${base}accessT.html`, cname: race.jraCname || 'pw03trl00/29' };
