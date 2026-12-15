@@ -61,7 +61,7 @@ function routeApi(method, path, body) {
     const mine = db.predictions[`${race.id}:${me.id}`];
     const canSee = started(race) || !!mine;
     const all = Object.values(db.predictions).filter((x) => x.raceId === race.id);
-    const visible = all.filter((x) => x.userId === me.id || canSee);
+    const visible = all.filter((x) => x.userId === me.id || canSee || x.userId === 'ai');
     const markSummary = {};
     for (const x of visible) for (const [u, mk] of Object.entries(migrateMarks(x.marks, race.entries))) { markSummary[u] ||= {}; markSummary[u][mk] = (markSummary[u][mk] || 0) + 1; }
     return { data: {

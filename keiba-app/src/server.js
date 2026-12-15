@@ -132,7 +132,7 @@ app.get('/api/races/:id', auth, (req, res) => {
   const canSeeOthers = config.reveal === 'always' || started || (config.reveal === 'after-own' && !!mine);
 
   const all = Object.values(db.predictions).filter((p) => p.raceId === race.id);
-  const visible = all.filter((p) => p.userId === req.user.id || canSeeOthers);
+  const visible = all.filter((p) => p.userId === req.user.id || canSeeOthers || p.userId === 'ai'); // AI予想は参考なのでいつでも見られる
   const predictions = visible.map((p) => {
     const marks = migrateMarks(p.marks, race.entries);
     const j = judgePrediction({ ...p, marks }, race);

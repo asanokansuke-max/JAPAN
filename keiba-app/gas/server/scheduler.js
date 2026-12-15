@@ -293,10 +293,11 @@ export function planJobs(core, now = Date.now()) {
       const interval = post - now < 3 * HOUR ? config.oddsIntervalMin * MIN : HOUR;
       if (age(r.oddsUpdatedAt) > interval) jobs.push({ kind: 'odds', id: r.id, post });
     }
-    // AI予想（通信なし）: 発走30分前〜2分前、15分ごとに出し直す
-    if (config.aiEnabled && r.date === today && post && r.drawFixed && r.hasEntries && post - now <= 30 * MIN && now < post - 2 * MIN
-      && age(core.predictions[`${r.id}:ai`]?.updatedAt) > 15 * MIN && age(r.aiTriedAt) > 15 * MIN) {
-      jobs.push({ kind: 'ai', id: r.id, post });
+    // AI予想（通信なし）: 枠順が決まった前日から出し、発走が近づくほど細かく出し直す
+    //   前日〜発走6時間前は3時間ごと、1時間前までは1時間ごと、それ以降は15分ごと（発走2分前まで）
+    if (config.aiEnabled && post && r.drawFixed && r.hasEntries && (r.date === today || r.date === addDays(today, 1)) && now < post - 2 * MIN) {
+      const every = post - now <= HOUR ? 15 * MIN : post - now <= 6 * HOUR ? HOUR : 3 * HOUR;
+      if (age(core.predictions[`${r.id}:ai`]?.updatedAt) > every && age(r.aiTriedAt) > Math.min(every, HOUR)) jobs.push({ kind: 'ai', id: r.id, post });
     }
     if (post && now > post + 10 * MIN && !r.result?.confirmed && (r.resultTries || 0) < 30 && now - post < 7 * 24 * HOUR) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });

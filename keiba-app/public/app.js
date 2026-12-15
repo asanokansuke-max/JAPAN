@@ -874,6 +874,7 @@ function ticketNames(t, entries) {
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
+const AI_HIDE_KEY = 'keiba-board-hide-ai';
 function paneCard(data, draft, locked) {
   const { race, markSummary } = data;
   const entries = race.entries || [];
@@ -891,10 +892,21 @@ function paneCard(data, draft, locked) {
   // 人気の強さ（単勝オッズの逆数を1番人気=100%として）
   const best = Math.max(...entries.filter((e) => e.odds > 0).map((e) => 1 / e.odds), 0);
   const support = (e) => (e.odds > 0 && best ? Math.max(4, Math.round((100 / e.odds) / (100 * best) * 100)) : 0);
+  // AI予想の印（参考）。隠す設定もできる
+  const aiPred = data.predictions?.find((p) => p.user?.bot);
+  const hideAi = localStorage.getItem(AI_HIDE_KEY) === '1';
+  const aiMarks = aiPred && !hideAi ? aiPred.marks || {} : {};
+  const aiLine = aiPred ? `<div class="ai-line ${hideAi ? 'off' : ''}">
+      <span class="badge ai">AI</span>
+      ${hideAi ? '<span class="ai-txt muted">AI予想の印を隠しています</span>'
+        : `<span class="ai-txt"><span class="ai-marks">${Object.entries(aiPred.marks || {}).sort((a, b) => MARK_ORDER.indexOf(a[1]) - MARK_ORDER.indexOf(b[1])).map(([n, m]) => `${mk(m)}<b>${esc(n)}</b>`).join('')}</span>${aiPred.comment ? `<small class="one">${esc(aiPred.comment)}</small>` : ''}</span>`}
+      <button type="button" class="ai-toggle" id="ai-toggle">${hideAi ? '表示' : '隠す'}</button>
+    </div>` : '';
 
   const rows = list.map((e) => {
     const k = entryKey(e);
     const sm = summaryMarks(markSummary[k]);
+    const am = aiMarks[k];
     const pop = e.ninki && e.ninki <= 3 ? `pop pop${e.ninki}` : 'pop';
     return `
     <div class="hr ${e.scratched ? 'scratched' : ''} ${draft.marks[k] ? 'marked' : ''} ${openPast.has(k) ? 'open' : ''}" data-row="${esc(k)}" tabindex="0" role="button" aria-expanded="${openPast.has(k)}" aria-label="${esc(e.name)}の近走を${openPast.has(k) ? '閉じる' : '見る'}">
@@ -902,7 +914,7 @@ function paneCard(data, draft, locked) {
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
         <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
-        <div class="hr-foot">${formChips(e.past)}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
+        <div class="hr-foot">${formChips(e.past)}${am ? `<span class="ai-mk" title="AI予想の印">AI${am}</span>` : ''}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
       ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${fmtOdds(e.odds)}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}
       <button class="mark-btn ${MARK_CLASS[draft.marks[k]] || ''}" data-key="${esc(k)}" ${locked || e.scratched ? 'disabled' : ''} aria-label="${esc(e.name)}の印">${draft.marks[k] || ''}</button>
@@ -920,6 +932,7 @@ function paneCard(data, draft, locked) {
         </div>
       </div>
       ${fixed ? '' : `<div class="predraw-note"><b>枠順が決まる前の出走予定馬です</b>印はもう付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後に作れます。${race.entrySource === 'jra' ? `<span class="src-note">JRA公式「特別レース登録馬」より${race.entryNote ? `（${esc(race.entryNote)}）` : ''}。登録馬は出走できる頭数より多いことがあり、騎手は出馬表が出てから入ります。</span>` : ''}</div>`}
+      ${aiLine}
       <div class="hr-list">${rows}</div>
       <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。<button type="button" class="help-link inline" data-help="marks">印の意味</button></p>
     </div>` : ''}
@@ -960,6 +973,11 @@ function paneCard(data, draft, locked) {
     };
     row.addEventListener('click', toggle);
     row.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === row) { ev.preventDefault(); toggle(ev); } });
+  });
+  pane.querySelector('#ai-toggle')?.addEventListener('click', () => {
+    localStorage.setItem(AI_HIDE_KEY, localStorage.getItem(AI_HIDE_KEY) === '1' ? '0' : '1');
+    draft.comment = document.getElementById('comment')?.value ?? draft.comment;
+    paneCard(data, draft, locked);
   });
   pane.querySelectorAll('[data-sort]').forEach((x) => {
     x.onclick = () => {
@@ -1349,11 +1367,11 @@ function paneAll(data) {
 function aiNote(data) {
   const { race } = data;
   if (!state.info?.ai || data.started || data.predictions.some((p) => p.user?.bot)) return '';
-  if (!isDrawFixed(race.entries) || race.date !== state.info.today) {
-    return '<p class="ai-note"><span class="badge ai">AI</span>AI予想は、枠順が決まったレースの<b>当日・発走30分前ごろ</b>にここへ出ます。</p>';
+  const tomorrow = new Date(Date.parse(`${state.info.today}T12:00:00+09:00`) + 86400000).toISOString().slice(0, 10);
+  if (!isDrawFixed(race.entries) || race.date > tomorrow) {
+    return '<p class="ai-note"><span class="badge ai">AI</span>AI予想は、枠順が決まったあと<b>レースの前日</b>から出ます。</p>';
   }
-  const at = race.postAt ? new Date(Date.parse(race.postAt) - 30 * 60000).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }) : '';
-  return `<p class="ai-note"><span class="badge ai">AI</span>AI予想は${at ? `<b>${at}ごろ</b>` : '発走30分前ごろ'}にここへ出ます${data.hiddenCount ? '（自分の予想を保存すると見られます）' : ''}。</p>`;
+  return '<p class="ai-note"><span class="badge ai">AI</span>AI予想はオッズが出しだい、ここと出馬表に出ます。</p>';
 }
 
 // ---------- 的中・大外れの共有カード（画像） ----------
@@ -1905,7 +1923,7 @@ function renderHelp(want) {
       <p>レースの「みんな」タブで、メンバーの印と買い目が見られます。${revealText}</p>
       <p>「コメント」タブはレースごとの掲示板です。自分のコメントは右のゴミ箱アイコンで消せます。</p>
       <p>名前やアイコンをタップすると、その人のページ（収支・予想の履歴）が開きます。</p>
-      <p><span class="badge ai">AI</span> <b>AI予想</b>もメンバーの1人として参加します。枠順が決まったレースの当日、<b>発走30分前ごろ</b>に「みんな」タブへ印と買い目を出します（他の人の予想と同じく、自分の予想を保存すると見られます）。オッズと近5走（今回と同じ芝/ダート・近い距離を重視）から機械的に決める参考用です。</p>`)}
+      <p><span class="badge ai">AI</span> <b>AI予想</b>もメンバーの1人として参加します。枠順が決まったら<b>レースの前日</b>から、出馬表に「AI◎」のような印、「みんな」タブに印と買い目を出します（参考なので、自分の予想を保存する前でも見られます）。前日は予想オッズ、当日は本当のオッズで出し直し、発走が近づくほどこまめに更新します。オッズと近5走（今回と同じ芝/ダート・近い距離を重視）から機械的に決めます。出馬表の「隠す」で印を消せます。</p>`)}
     ${sec('rank', 'ランキング・マイページの見方', `
       <dl class="hp-dl">
         <dt>収支</dt><dd>払戻の合計 − 購入額の合計。プラスなら勝ち。</dd>
