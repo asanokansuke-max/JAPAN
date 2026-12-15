@@ -717,6 +717,8 @@ async function renderRace(id, tab) {
     comment: mine?.comment || '',
   };
   state.savedOnce = !!mine;
+  // 保存済みの中身（印を付けて外しただけなら「未保存」にしない）
+  state.savedSnap = draftSnap(draft);
   const locked = started && !state.me.isAdmin;
   tab ||= race.result?.confirmed ? 'result' : 'card';
 
@@ -948,6 +950,8 @@ function ticketNames(t, entries) {
 }
 
 const AI_HIDE_KEY = 'keiba-board-hide-ai';
+// 予想の中身をくらべるための文字列（印の順番は関係なし）
+const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount]), String(d.comment || '').trim()]);
 function paneCard(data, draft, locked) {
   const { race, markSummary } = data;
   const entries = race.entries || [];
@@ -996,7 +1000,7 @@ function paneCard(data, draft, locked) {
   }).join('');
 
   pane.innerHTML = `
-    ${entries.length ? `<div class="card entry-card ${fixed ? '' : 'predraw'}">
+    ${entries.length ? `<div class="card entry-card ${fixed ? '' : 'predraw'} ${entries.some((e) => e.odds) ? '' : 'no-odds'}">
       <div class="entry-head">
         <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b>${race.oddsKind === 'yoso' && entries.some((e) => e.odds) ? '<span class="tag-yoso" title="発売前のnetkeibaの予想オッズ">予想オッズ</span>' : ''}<span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
         <div class="seg" role="group" aria-label="並び順">
@@ -1032,7 +1036,11 @@ function paneCard(data, draft, locked) {
     st.className = state.dirty ? 'dirty' : state.savedOnce ? 'saved' : '';
     document.getElementById('sd-sum').textContent = `印 ${nMarks}頭${nPts ? `・買い目 ${nPts}点 ${yen(total)}` : ''}・コメント${(document.getElementById('comment')?.value || draft.comment).trim() ? 'あり' : 'なし'}`;
   }
-  function markDirty() { state.dirty = true; updateDock(); }
+  function markDirty() {
+    draft.comment = document.getElementById('comment')?.value ?? draft.comment;
+    state.dirty = draftSnap(draft) !== state.savedSnap;
+    updateDock();
+  }
 
   pane.querySelectorAll('.hr[data-row]').forEach((row) => {
     const toggle = (ev) => {
@@ -1062,7 +1070,6 @@ function paneCard(data, draft, locked) {
   pane.querySelectorAll('.mark-btn').forEach((btn) => {
     btn.onclick = () => {
       const n = btn.dataset.key;
-      markDirty();
       let i = MARK_ORDER.indexOf(draft.marks[n]);
       // 次の印へ（◎○▲が他の馬で使われていたら飛ばす）
       for (;;) {
@@ -1075,6 +1082,7 @@ function paneCard(data, draft, locked) {
       btn.textContent = draft.marks[n] || '';
       btn.className = `mark-btn ${MARK_CLASS[draft.marks[n]] || ''}`;
       btn.closest('.hr')?.classList.toggle('marked', !!draft.marks[n]);
+      markDirty();
       renderBuilder();
     };
   });
@@ -1089,7 +1097,7 @@ function paneCard(data, draft, locked) {
         ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}
         ${(() => { const e = estRange(t, entries); return e ? `<div class="t-est" title="当たったときの払戻の目安"><span>当たれば</span><b>${e.text}</b></div>` : ''; })()}</li>`;
     }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
-    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { markDirty(); draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
+    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { draft.tickets.splice(Number(x.dataset.del), 1); markDirty(); renderTickets(); }; });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     const g = document.getElementById('grand');
     if (g) g.innerHTML = draft.tickets.length ? `買い目の合計 <b>${yen(total)}</b>` : '';
@@ -1102,7 +1110,7 @@ function paneCard(data, draft, locked) {
     if (!el) return;
     el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${fixed ? '' : 'disabled'}>＋ 買い目を追加</button>
       ${entries.length && !fixed ? '<p class="muted small center">買い目は枠順が決まってから作れます</p>' : ''}`;
-    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { markDirty(); draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); }, race.oddsKind);
+    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { draft.tickets.push(t); markDirty(); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); }, race.oddsKind);
   }
 
   renderTickets();
@@ -1117,6 +1125,7 @@ function paneCard(data, draft, locked) {
         await withBusy(save, () => withPopup('予想を保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), '予想を保存しました'));
         state.dirty = false;
         state.savedOnce = true;
+        state.savedSnap = draftSnap(draft);
         updateDock();
         if (seq === routeSeq) nav.go(`#/r/${race.id}/all`);
       } catch (e) {

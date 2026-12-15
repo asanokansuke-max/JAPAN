@@ -109,10 +109,10 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
           id, date, venue, venueCode: code, raceNo: no, kai: 5, day: di * 2 + 3, name, grade, startTime,
           postAt: postAtIso(date, startTime), course: `${surface}${dist}m`, surface: surface === 'ダ' ? 'ダート' : '芝', distance: dist,
           headcount: n, weather: '晴', baba: '良',
-          // 1週間先のレースは枠順確定前（出走予定馬だけ・馬番とオッズは未定）
-          entries: entries.map(({ strength, ...e }) => (di === 2 ? { ...e, waku: null, umaban: null, odds: null, ninki: null } : e)),
+          // 1週間先のレースは枠順確定前（出走予定馬だけ・馬番は未定、netkeiba の予想オッズあり）
+          entries: entries.map(({ strength, ...e }) => (di === 2 ? { ...e, waku: null, umaban: null } : e)),
           drawFixed: di !== 2,
-          entriesUpdatedAt: nowIso, ...(di === 2 ? {} : { oddsUpdatedAt: nowIso }),
+          entriesUpdatedAt: nowIso, oddsUpdatedAt: nowIso, ...(di === 2 ? { oddsKind: 'yoso' } : {}),
           ...(past ? { result: makeResult(entries) } : {}),
         };
       }
