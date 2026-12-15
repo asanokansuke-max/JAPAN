@@ -1074,3 +1074,48 @@ a.me-big { color: #3b2f00; }
 .jk-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-chg { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #fff1bf; color: #7a4b00; font-size: 11px; font-weight: 800; }
 .tag-chg.sm { padding: 0 4px; margin-left: 3px; font-size: 10px; vertical-align: 1px; }
+.predraw-note .src-note { display: block; margin-top: 4px; font-size: 12px; opacity: .8; }
+
+/* ---------- 使い方 ---------- */
+.login-help { display: block; margin-top: 14px; text-align: center; font-size: 14px; font-weight: 700; color: var(--pink); text-decoration: none; }
+.help-link { display: inline-flex; align-items: center; gap: 4px; margin: 12px auto 0; padding: 6px 12px; border: 1px solid var(--line, #e5e5ea); border-radius: 999px;
+  background: transparent; color: var(--muted, #6b7280); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.w-body > .help-link, .help-link:not(.inline) { display: flex; width: max-content; }
+.help-link.inline { margin: 0 0 0 6px; padding: 1px 8px; font-size: 12px; vertical-align: baseline; }
+.help-tip { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.help-tip a { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+.help-tip a small { color: var(--muted, #6b7280); font-size: 12px; }
+.ht-ic { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; background: linear-gradient(135deg, #ff4f8b, #ff9a3c); }
+.ht-x { flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--muted, #6b7280); font-size: 18px; cursor: pointer; }
+.hp-hero h1 { margin: 0 0 6px; font-size: 22px; }
+.hp-hero p { margin: 0 0 12px; line-height: 1.7; font-size: 14px; }
+.hp-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hp-steps li { counter-increment: s; position: relative; padding: 10px 10px 10px 40px; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); display: flex; flex-direction: column; gap: 2px; }
+.hp-steps li::before { content: counter(s); position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: #fff; background: #ff4f8b; }
+.hp-steps b { font-size: 14px; }
+.hp-steps small { font-size: 11.5px; color: var(--muted, #6b7280); }
+.hp-sec { padding: 0; }
+.hp-sec > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; font-weight: 800; font-size: 15px; cursor: pointer; }
+.hp-sec > summary::-webkit-details-marker { display: none; }
+.hp-body { padding: 0 16px 16px; font-size: 14px; line-height: 1.75; }
+.hp-body p { margin: 0 0 10px; }
+.hp-marks { display: grid; gap: 8px; margin-bottom: 10px; }
+.hp-mark { display: grid; grid-template-columns: 34px 44px 1fr; align-items: center; gap: 8px; }
+.hp-mark small { color: var(--muted, #6b7280); font-size: 13px; line-height: 1.5; }
+.mk.hp-mk { width: 30px; height: 30px; font-size: 16px; margin: 0; }
+.hp-bets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.hp-bet { padding: 10px 12px; border-radius: 14px; background: var(--soft, rgba(127,127,127,.08)); }
+.hp-bet-h { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.hp-bet-h b { font-size: 15px; }
+.hp-bet-h small { font-size: 11px; color: var(--muted, #6b7280); }
+.hp-bet p { margin: 4px 0; font-size: 13px; line-height: 1.55; }
+.hp-stars { margin-left: auto; font-size: 11px; color: #ff9a3c; letter-spacing: 1px; }
+.hp-stars s { text-decoration: none; opacity: .25; }
+.hp-dl { margin: 0 0 10px; display: grid; gap: 4px; }
+.hp-dl dt { font-weight: 800; margin-top: 6px; }
+.hp-dl dd { margin: 0; color: var(--muted, #6b7280); font-size: 13.5px; line-height: 1.65; }
+.hp-key { display: inline-block; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line, #e5e5ea); font-size: 12px; }
+.dlg-box.sheet { max-height: 80vh; display: flex; flex-direction: column; text-align: left; }
+.dlg-box.sheet h2 { margin: 0 0 10px; font-size: 17px; }
+.sheet-body { overflow: auto; font-size: 14px; line-height: 1.7; }

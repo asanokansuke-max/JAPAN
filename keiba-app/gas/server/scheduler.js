@@ -4,6 +4,7 @@
 //  - 近5走     : 出馬表が出たら1日1回
 //  - オッズ    : 当日 7:30 から1時間ごと、発走3時間前からは10分ごと
 //  - 結果      : 発走10分後から5分ごと、払戻が確定するまで（最大30回）
+//  - JRA公式   : 「特別レース登録馬」を12時間ごと。netkeiba に出走予定馬が無い特別レースを埋める
 // ネットへの取得はロックの外で行い、反映するときだけロックを取る。
 import { config } from './config.js';
 import {
@@ -12,7 +13,8 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
-import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor } from '../../src/sources/netkeiba.js';
+import { urls, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
+import { jraUrls, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -88,7 +90,73 @@ export function queueLookahead() {
 }
 
 export function fetchShutuba(id) {
-  return applyShutuba(id, parseShutuba(fetchText(urls.shutuba(id)), id));
+  const r = parseShutuba(fetchText(urls.shutuba(id)), id);
+  return applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba' } : r);
+}
+
+// ---------- JRA 公式「特別レース登録馬」 ----------
+// POST で取り、Shift_JIS（Windows-31J）で読む
+export function fetchJra(cname) {
+  const res = UrlFetchApp.fetch(jraUrls.entry, { method: 'post', payload: { cname }, muteHttpExceptions: true, followRedirects: true });
+  const code = res.getResponseCode();
+  if (code !== 200) throw new Error(`HTTP ${code} JRA ${cname}`);
+  for (const cs of ['Windows-31J', 'Shift_JIS']) {
+    try { return res.getContentText(cs); } catch (e) { /* 次の文字コードで */ }
+  }
+  return res.getContentText();
+}
+
+// 登録馬を取りに行くレース（netkeiba に出走予定馬がまだ無い・JRA から入れたものは取り直す）
+function jraWanted(core, x, today) {
+  if (x.date < today || x.date > addDays(today, 21)) return false;
+  const r = core.races[x.id];
+  if (!r) return true;
+  if (r.drawFixed || r.result?.confirmed) return false;
+  if (r.hasEntries && r.entrySource !== 'jra') return false;
+  return age(r.jraFetchedAt) > 12 * HOUR;
+}
+
+export function fetchJraIndex() {
+  let cname = loadCore().meta.jraIndexCname || jraUrls.entryIndexCname;
+  let list = parseJraEntryIndex(fetchJra(cname));
+  if (!list.length) {
+    // 一覧の cname が変わったときは、トップページから拾い直す
+    const found = findEntryIndexCname(fetchText(jraUrls.top));
+    if (found && found !== cname) { cname = found; list = parseJraEntryIndex(fetchJra(cname)); }
+  }
+  const today = todayJst();
+  let n = 0;
+  withLock((core) => {
+    core.meta.jraAt = nowIso();
+    core.meta.jraIndexCname = cname;
+    core.meta.jra = {};
+    for (const x of list) {
+      if (!jraWanted(core, x, today)) continue;
+      core.meta.jra[x.id] = x.cname;
+      // まだ無いレースは、名前と日付だけ先に入れておく
+      if (!core.races[x.id]) upsertLite(core, { ...parseRaceId(x.id), date: x.date, name: x.name, grade: x.grade });
+      n++;
+    }
+    addFetchLog(core, 'info', `JRA 特別レース登録馬 ${list.length}レース（取りに行く ${n}）`);
+  });
+  return n;
+}
+
+export function fetchJraRace(id) {
+  const cname = loadCore().meta.jra?.[id];
+  if (!cname) return false;
+  const r = parseJraEntryRace(fetchJra(cname), id);
+  let skip = false;
+  withLock((core) => {
+    delete core.meta.jra[id];
+    const cur = core.races[id];
+    // そのあいだに netkeiba で出馬表が取れていたら、そちらを優先
+    skip = !!(cur && cur.hasEntries && cur.entrySource !== 'jra');
+    if (cur) cur.jraFetchedAt = nowIso();
+  });
+  if (skip || !r.entries.length) return false;
+  applyShutuba(id, { ...parseRaceId(id), ...r, entrySource: 'jra', jraFetchedAt: nowIso() });
+  return true;
 }
 
 function applyShutuba(id, r) {
@@ -179,6 +247,9 @@ export function planJobs(core, now = Date.now()) {
   }
   // 2〜3週間先の大レース（有馬記念など）: 12時間ごとに、同じ回の先の日の11Rに登録馬が出ていないか見る
   if (age(core.meta.lookaheadAt) > 12 * HOUR) jobs.push({ kind: 'lookahead' });
+  // JRA 公式の特別レース登録馬（2週間先くらいまで）
+  if (age(core.meta.jraAt) > 12 * HOUR) jobs.push({ kind: 'jraIndex' });
+  for (const id of Object.keys(core.meta.jra || {})) jobs.push({ kind: 'jra', id });
   for (const [id, date] of Object.entries(core.meta.probe || {})) {
     if (date >= today) jobs.push({ kind: 'probe', id, date });
   }
@@ -187,7 +258,8 @@ export function planJobs(core, now = Date.now()) {
     if (r.date && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed) {
       // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
       const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
-      if (!r.hasEntries || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
+      // まだ馬が載っていないレースは1時間おきに確かめる（毎回取りに行かない）
+      if (age(r.entriesUpdatedAt) > (r.hasEntries ? limit : Math.min(limit, HOUR))) jobs.push({ kind: 'shutuba', id: r.id });
     }
     if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > (r.pastCount ? 20 : 3) * HOUR) {
       jobs.push({ kind: 'past', id: r.id });
@@ -202,7 +274,7 @@ export function planJobs(core, now = Date.now()) {
     }
   }
   // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
-  const prio = { lookahead: -1, result: 0, odds: 1, probe: 2, shutuba: 3, past: 4, list: 5 };
+  const prio = { lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, shutuba: 3, past: 4, list: 5 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -212,6 +284,8 @@ export function runJob(job) {
   if (job.kind === 'shutuba') return fetchShutuba(job.id);
   if (job.kind === 'probe') return fetchProbe(job.id, job.date);
   if (job.kind === 'lookahead') return queueLookahead();
+  if (job.kind === 'jraIndex') return fetchJraIndex();
+  if (job.kind === 'jra') return fetchJraRace(job.id);
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
   if (job.kind === 'result') return fetchResult(job.id);
@@ -223,6 +297,8 @@ function markFailed(job, message) {
   withLock((core) => {
     addFetchLog(core, 'error', `${job.kind} ${job.id || job.date}: ${message}`);
     if (job.kind === 'probe') delete core.meta.probe[job.id];
+    if (job.kind === 'jraIndex') core.meta.jraAt = new Date(Date.now() - 10 * HOUR).toISOString();
+    if (job.kind === 'jra' && core.meta.jra) delete core.meta.jra[job.id];
     const r = core.races[job.id];
     if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
     if (!r) return;

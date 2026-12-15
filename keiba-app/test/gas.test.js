@@ -14,7 +14,7 @@ export function fakeGoogle() {
   const cache = new Map();
   const files = new Map();
   const fetched = [];
-  const opts = { predraw: false, predrawDate: null };
+  const opts = { predraw: false, predrawDate: null, jra: false };
   let seq = 0;
   const makeFile = (name, content) => {
     const id = `f${++seq}`;
@@ -30,7 +30,15 @@ export function fakeGoogle() {
   };
   const folder = { createFile: (name, content) => makeFile(name, content), getId: () => 'folder1' };
   const bytes = (s) => Buffer.byteLength(s, 'utf8');
-  const page = (url) => {
+  const sjis = (f) => new TextDecoder('shift_jis').decode(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
+  const page = (url, o) => {
+    if (url.includes('jra.go.jp')) {
+      if (!opts.jra) return null;
+      const cname = o?.payload?.cname || '';
+      if (cname.startsWith('pw03trl00')) return sjis('jra_entry_index.html');
+      if (cname.startsWith('pw03tde000605081120261227')) return sjis('jra_entry_race.html');
+      return null;
+    }
     if (url.includes('race_list_sub')) return url.includes('20261220') ? fx('race_list.html') : '<html><body></body></html>';
     if (url.includes('shutuba_past')) {
       const html = fx('shutuba_past.html');
@@ -64,9 +72,9 @@ export function fakeGoogle() {
       getFileById: (id) => { const f = files.get(id); if (!f || f.trashed) throw new Error('not found'); return f; },
     },
     UrlFetchApp: {
-      fetch: (url) => {
-        fetched.push(url);
-        const body = page(url);
+      fetch: (url, o) => {
+        fetched.push(o?.payload?.cname ? `${url}#${o.payload.cname}` : url);
+        const body = page(url, o);
         return {
           getResponseCode: () => (body == null ? 404 : 200),
           getHeaders: () => ({ 'Content-Type': url.includes('api_get') ? 'application/json' : 'text/html; charset=EUC-JP' }),
@@ -143,7 +151,7 @@ test('GAS 版: 初期設定→登録→取得→予想→結果→ランキン�
 
   // 自動取得: 1回目で7日分の一覧を取る（＋先の大レースを探す準備）
   const t1 = ctx.tick();
-  assert.equal(t1.planned, 8);
+  assert.equal(t1.planned, 9);
   const dates = call('GET', '/api/dates', null, ta).data.dates;
   assert.deepEqual(dates.map((d) => d.date), ['2026-12-20']);
   assert.equal(dates[0].top.grade, 'G1');
@@ -334,4 +342,32 @@ test('GAS 版: メンバーのページ・設定の変更', async () => {
   assert.equal(call('GET', '/api/users/nobody', null, b.token).status, 404);
   const mem = call('GET', '/api/members', null, b.token).data.members;
   assert.deepEqual(mem.map((m) => m.name).sort(), ['たろちゃん', 'はなこ']);
+});
+
+test('GAS 版: JRA 公式の特別レース登録馬で、先の大レースの出走予定馬を入れる', async (t) => {
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  if (today > '2026-12-26') return t.skip('テスト用の日付が過ぎています');
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  env.opts.jra = true;
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const token = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  const res = call('POST', '/api/admin/fetch', { kind: 'jra' }, token);
+  assert.equal(res.status, 200);
+  assert.match(res.data.message, /1 レースに登録馬/);
+  assert.ok(env.fetched.some((u) => u.includes('accessT.html#pw03trl00/29')));
+  const d = call('GET', '/api/races/202606050811', null, token).data;
+  assert.equal(d.race.name, '有馬記念');
+  assert.equal(d.race.date, '2026-12-27');
+  assert.equal(d.race.entries.length, 21);
+  assert.equal(d.race.entries[0].horseId, '2021105433');
+  assert.equal(d.race.drawFixed, false);
+  // 一覧で見つけた他の重賞も、名前と日付だけ先に入る
+  const home = call('GET', '/api/home?date=2026-12-26', null, token).data;
+  assert.ok(home.races.some((r) => r.id === '202606050711' && r.name === 'ホープフルステークス'));
+  const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  assert.equal(core.races['202606050811'].entrySource, 'jra');
 });

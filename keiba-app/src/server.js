@@ -86,6 +86,7 @@ app.get('/api/me', (req, res) => {
   res.json({
     user: publicUser(user),
     needPasscode: !!config.groupPasscode,
+    reveal: config.reveal,
     today: todayJst(),
     marks: MARKS, uniqueMarks: UNIQUE_MARKS,
     betTypes: BET_TYPES,

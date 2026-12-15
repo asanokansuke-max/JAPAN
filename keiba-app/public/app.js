@@ -62,6 +62,27 @@ function dialog({ message, ok = 'OK', input = null }) {
     (inp || d.querySelector('[data-v="1"]')).focus();
   });
 }
+// 説明などを重ねて見せる（閉じると元の画面のまま）
+function showSheet(title, html) {
+  const d = document.createElement('div');
+  d.className = 'dlg';
+  d.innerHTML = `<div class="dlg-back"></div><div class="dlg-box sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <h2>${esc(title)}</h2><div class="sheet-body">${html}</div>
+    <div class="dlg-btns"><button class="btn primary" data-v="1">閉じる</button></div></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove();
+  d.querySelector('.dlg-back').onclick = close;
+  d.querySelector('[data-v="1"]').onclick = close;
+  d.querySelector('[data-v="1"]').focus();
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-help]');
+  if (!b) return;
+  ev.preventDefault();
+  if (b.dataset.help === 'bets') showSheet('馬券の種類', helpBetsHtml());
+  if (b.dataset.help === 'ways') showSheet('買い方のちがい', helpWaysHtml());
+  if (b.dataset.help === 'marks') showSheet('印の意味', helpMarksHtml());
+});
 const askConfirm = (message, ok) => dialog({ message, ok });
 const askInput = (message, input = {}) => dialog({ message, input });
 
@@ -149,7 +170,7 @@ function prefetch(paths, delay = 400) {
   }, delay);
 }
 
-const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理', me: 'マイページ', members: 'メンバー', member: 'メンバー' };
+const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理', me: 'マイページ', members: 'メンバー', member: 'メンバー', help: '使い方' };
 
 function setNav(name) {
   const me = state.me;
@@ -225,6 +246,7 @@ async function route() {
       state.info = await api('/api/me');
       state.me = state.info.user;
     }
+    if (parts[0] === 'help') return renderHelp(parts[1]);
     if (!state.me && parts[0] !== 'login') { nav.go('#/login', { replace: true }); return; }
     if (parts[0] === 'login') return renderLogin();
     if (parts[0] === 'r') return await renderRace(parts[1], parts[2]);
@@ -313,6 +335,7 @@ function renderLogin() {
     ${need ? '<label class="field"><span>合言葉（初回登録のときだけ）</span><input name="passcode" autocomplete="off"></label>' : ''}
     <p class="error" id="err"></p>
     <button class="btn primary" style="width:100%">ログイン / 登録</button>
+    <a class="login-help" href="#/help">はじめての人へ・使い方を見る</a>
   </form>`;
   document.getElementById('login').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -356,6 +379,7 @@ function countdown(iso) {
 const openVenues = new Set((() => { try { return JSON.parse(sessionStorage.getItem('openVenues') || '[]'); } catch { return []; } })());
 const rememberVenues = () => { try { sessionStorage.setItem('openVenues', JSON.stringify([...openVenues])); } catch { /* 保存できなくても動く */ } };
 
+const HELP_TIP_KEY = 'keiba-board-help-tip';
 async function renderHome(date) {
   setNav('home');
   const seq = routeSeq;
@@ -368,8 +392,10 @@ async function renderHome(date) {
   const graded = races.filter((r) => gradeRank(r.grade) <= 3).sort((a, b) => gradeRank(a.grade) - gradeRank(b.grade) || a.raceNo - b.raceNo);
 
   const dateBar = renderDateBar(dates, date, today);
+  const showTip = !localStorage.getItem(HELP_TIP_KEY);
   $app.innerHTML = `
     ${dateBar}
+    ${showTip ? `<div class="card help-tip"><span class="ht-ic" aria-hidden="true">?</span><a href="#/help"><b>はじめての人へ</b><small>予想のしかた・馬券の種類・用語をまとめました</small></a><button class="ht-x" aria-label="閉じる">×</button></div>` : ''}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
     ${graded.length ? `<div class="features">${graded.map(featureCard).join('')}</div>` : ''}
     ${home.ahead?.length ? `<section class="ahead" aria-label="この先の大レース">
@@ -394,6 +420,10 @@ async function renderHome(date) {
         <div class="races">${list.map(raceItem).join('')}</div>
       </details>`;
     }).join('')}`;
+  $app.querySelector('.help-tip .ht-x')?.addEventListener('click', (ev) => {
+    localStorage.setItem(HELP_TIP_KEY, '1');
+    ev.target.closest('.help-tip').remove();
+  });
   $app.querySelectorAll('details.venue').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) openVenues.add(d.dataset.key); else openVenues.delete(d.dataset.key); rememberVenues(); });
   });
@@ -736,9 +766,9 @@ function paneCard(data, draft, locked) {
           <button data-sort="ninki" class="${sortBy === 'ninki' ? 'on' : ''}">人気順</button>
         </div>
       </div>
-      ${fixed ? '' : '<div class="predraw-note"><b>枠順が決まる前の出走予定馬です</b>印はもう付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後に作れます。</div>'}
+      ${fixed ? '' : `<div class="predraw-note"><b>枠順が決まる前の出走予定馬です</b>印はもう付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後に作れます。${race.entrySource === 'jra' ? `<span class="src-note">JRA公式「特別レース登録馬」より${race.entryNote ? `（${esc(race.entryNote)}）` : ''}。登録馬は出走できる頭数より多いことがあり、騎手は出馬表が出てから入ります。</span>` : ''}</div>`}
       <div class="hr-list">${rows}</div>
-      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。</p>
+      <p class="hint">右の丸をタップすると印が ${MARK_ORDER.join('→')}→なし と変わります（${uniq.join('')}は1頭ずつ）。馬の行をタップすると近5走が開きます。バーは単勝オッズから見た人気の強さです。<button type="button" class="help-link inline" data-help="marks">印の意味</button></p>
     </div>` : ''}
     <div class="card">
       <h2>🎫 買い目</h2>
@@ -948,12 +978,14 @@ function openWizard(entries, draft, onAdd) {
     if (st.id === 'type') {
       body = `<p class="w-q">どの券種を買いますか？</p>
         <div class="bet-types big">${Object.entries(BET_TYPES).map(([k, d]) => `
-          <button data-type="${k}" class="bt-tile bt-${k} ${w.type === k ? 'on' : ''}" aria-pressed="${w.type === k}"><b>${d.label}</b><small>${BET_HINT[k]}</small></button>`).join('')}</div>`;
+          <button data-type="${k}" class="bt-tile bt-${k} ${w.type === k ? 'on' : ''}" aria-pressed="${w.type === k}"><b>${d.label}</b><small>${BET_HINT[k]}</small></button>`).join('')}</div>
+        <button type="button" class="help-link" data-help="bets">？ 券種のちがい</button>`;
     } else if (st.id === 'method') {
       const opts = Object.entries(METHODS);
       body = `<p class="w-q">${def().label}の買い方を選んでください</p>
         <div class="methods">${opts.map(([k, m]) => `<button data-method="${k}" class="method ${w.method === k ? 'on' : ''}" aria-pressed="${w.method === k}">
-          <b>${m.label}</b><small>${k === 'nagashi' ? (def().ordered ? '1着を軸に相手へ' : `軸${maxAxis() > 1 ? '1〜2頭' : '1頭'}から相手へ`) : m.hint}</small></button>`).join('')}</div>`;
+          <b>${m.label}</b><small>${k === 'nagashi' ? (def().ordered ? '1着を軸に相手へ' : `軸${maxAxis() > 1 ? '1〜2頭' : '1頭'}から相手へ`) : m.hint}</small></button>`).join('')}</div>
+        <button type="button" class="help-link" data-help="ways">？ 買い方のちがい</button>`;
     } else if (st.id === 'amount') {
       const names = ticketNames(t, entries);
       body = `<p class="w-q">1点あたりの金額</p>
@@ -1493,6 +1525,118 @@ async function renderMembers() {
       <span class="mem-val">${m.races ? `<b class="${m.profit > 0 ? 'plus' : m.profit < 0 ? 'minus' : ''}">${shortYen(m.profit)}</b><small>回収 ${pct(m.recovery)}</small>` : '<small>成績なし</small>'}</span>
     </a>`).join('')}</div>
     <p class="hint">名前をタップすると、その人の収支・予想の履歴が見られます。</p>`;
+}
+
+// ---------- 使い方（初心者向け） ----------
+const HELP_BETS = [
+  ['単勝', 'たんしょう', '1着の馬を当てる', '1頭', 1],
+  ['複勝', 'ふくしょう', '3着以内に入る馬を当てる（出走7頭以下は2着以内）', '1頭', 1],
+  ['枠連', 'わくれん', '1着・2着の馬の「枠番号」の組み合わせ（順番は問わない）', '2枠', 2],
+  ['馬連', 'うまれん', '1着・2着の馬の組み合わせ（順番は問わない）', '2頭', 3],
+  ['ワイド', 'ワイド', '3着以内に入る2頭の組み合わせ（順番は問わない）', '2頭', 2],
+  ['馬単', 'うまたん', '1着→2着を順番どおりに当てる', '2頭', 4],
+  ['3連複', 'さんれんぷく', '1〜3着の3頭の組み合わせ（順番は問わない）', '3頭', 4],
+  ['3連単', 'さんれんたん', '1着→2着→3着を順番どおりに当てる', '3頭', 5],
+];
+const HELP_MARKS = [
+  ['◎', '本命', 'いちばん勝つと思う馬。1頭だけ'],
+  ['○', '対抗', '本命のライバル。1頭だけ'],
+  ['▲', '単穴', '勝ってもおかしくない3番手。1頭だけ'],
+  ['△', '連下', '2〜3着ならありそうな馬'],
+  ['☆', '穴', '人気はないけど一発ありそうな馬'],
+  ['✓', '注目', '気になる・押さえておきたい馬'],
+];
+const HELP_WORDS = [
+  ['出馬表（しゅつばひょう）', '出走する馬の一覧。枠番・馬番・騎手・斤量などが載ります。'],
+  ['枠番・馬番', '馬番は1頭ずつの番号、枠番は1〜8の色分けのグループ。木〜金曜に決まります（枠順確定）。'],
+  ['特別登録・出走予定馬', '大きなレースは約2週間前に出走を希望する馬が登録されます。頭数が多いときは抽選や賞金順で除外されることも。'],
+  ['オッズ・人気', 'オッズは100円が何円になるかの倍率（3.5倍なら350円）。オッズが低い順に1番人気、2番人気…'],
+  ['斤量（きんりょう）', '馬が背負う重さ（騎手＋道具）。重いほど不利と言われます。'],
+  ['芝・ダート', 'コースの種類。芝は芝生、ダートは砂。得意不得意が分かれます。'],
+  ['重賞・G1', 'G1・G2・G3 は格の高いレース（G1が最高）。L はリステッド（重賞の次の格）。'],
+  ['馬場状態', '良 → 稍重 → 重 → 不良 の順に、雨などで走りにくい状態。'],
+  ['乗り替わり', '前のレースと騎手が替わること。この画面では「替」と出ます。'],
+  ['近5走', 'その馬の最近5レースの成績。着順・コース・タイムなどで調子を見ます。'],
+  ['払戻（はらいもどし）', '当たったときに戻ってくるお金。この画面では100円あたりの金額で出ます。'],
+];
+
+const helpMarksHtml = () => `
+  <div class="hp-marks">${HELP_MARKS.map(([m, n, d]) => `<div class="hp-mark"><span class="mk hp-mk ${MARK_CLASS[m]}">${m}</span><b>${n}</b><small>${d}</small></div>`).join('')}</div>
+  <p class="hint">印は自分のメモ兼、みんなへの意思表示です。「みんな」タブでは全員の印を点数にして（◎5点・○4点・▲3点…）集計します。</p>`;
+const helpBetsHtml = () => `
+  <div class="hp-bets">${HELP_BETS.map(([n, y, d, pick, lv]) => `<div class="hp-bet"><div class="hp-bet-h"><b>${n}</b><small>${y}</small><span class="hp-stars" aria-label="むずかしさ${lv}">${'★'.repeat(lv)}<s>${'★'.repeat(5 - lv)}</s></span></div><p>${d}</p><small class="muted">選ぶもの: ${pick}</small></div>`).join('')}</div>
+  <p class="hint">★が多いほど当てるのが難しいぶん、当たったときの払戻が大きくなります。最初は<b>単勝・複勝・ワイド</b>がおすすめ。</p>`;
+const helpWaysHtml = () => `
+  <dl class="hp-dl">
+    <dt>通常</dt><dd>1点ずつ選びます。例: 馬連 3-7 → 1点。</dd>
+    <dt>ながし</dt><dd>「軸」の馬を決めて、相手を何頭か選びます。例: 馬連 軸3 → 相手 1,5,7 → 3点（3-1, 3-5, 3-7）。</dd>
+    <dt>ボックス</dt><dd>選んだ馬の組み合わせを全部買います。例: 3連複 1,3,5,7 ボックス → 4点。</dd>
+    <dt>フォーメーション</dt><dd>着順ごとに候補を選びます。例: 3連単 1着 3 / 2着 1,5 / 3着 1,5,7 → 4点。</dd>
+  </dl>
+  <p class="hint">金額は1点あたり100円単位。「合計 = 点数 × 金額」です。</p>`;
+
+function renderHelp(want) {
+  setNav('help');
+  localStorage.setItem(HELP_TIP_KEY, '1');
+  const reveal = state.info?.reveal || 'after-own';
+  const revealText = reveal === 'always'
+    ? 'いつでも、みんなの予想を見られます。'
+    : reveal === 'after-start'
+      ? '他の人の予想は、レースの発走時刻を過ぎると見られます。'
+      : '他の人の予想は、自分の予想を保存すると見られるようになります（発走後は全員見られます）。カンニング防止です。';
+  const sec = (id, title, body, open = false) => `<details class="card hp-sec" id="help-${id}" ${open ? 'open' : ''}><summary><span>${title}</span><span class="chev" aria-hidden="true"></span></summary><div class="hp-body">${body}</div></details>`;
+  $app.innerHTML = `
+    <div class="card hp-hero">
+      <h1>使い方ガイド</h1>
+      <p>仲間内で競馬の予想を見せ合うためのページです。<b>本当のお金は動きません。</b>馬券は「もし買ったら」の記録で、当たり・外れと収支を自動で計算します。</p>
+      <ol class="hp-steps">
+        <li><b>レースを選ぶ</b><small>トップの開催日・競馬場から</small></li>
+        <li><b>印を付ける</b><small>◎○▲… を馬に付ける</small></li>
+        <li><b>買い目を作って保存</b><small>券種・馬・金額を順に選ぶ</small></li>
+        <li><b>結果を待つ</b><small>レース後に自動で判定</small></li>
+      </ol>
+    </div>
+    ${sec('flow', '予想のしかた', `
+      <p><b>1. レースを開く</b> トップの日付バーで開催日を選び、競馬場をタップすると12レースが出ます。G1などの重賞は上に大きく出ます。</p>
+      <p><b>2. 出馬表で印を付ける</b> 馬の右の丸をタップするたびに ◎→○→▲→△→☆→✓→なし と変わります。馬の行をタップすると<b>近5走・騎手・映像へのリンク</b>が開きます。</p>
+      <p><b>3. 買い目を作る</b> 「買い目を追加」から、券種 → 買い方 → 馬 → 金額 の順に選びます。点数と合計金額は自動で計算されます。</p>
+      <p><b>4. 保存する</b> 画面の下に出る<b>「予想を保存」</b>のバーを押すまでは保存されません。発走時刻を過ぎると変更できなくなります。</p>
+      <p><b>5. 結果</b> レースが終わると払戻を自動で取り込み、当たった買い目に「的中」が付きます。</p>`, true)}
+    ${sec('marks', '印（しるし）の意味', helpMarksHtml())}
+    ${sec('bets', '馬券の種類（券種）', helpBetsHtml())}
+    ${sec('ways', '買い方（通常・ながし・ボックス・フォーメーション）', helpWaysHtml())}
+    ${sec('share', 'みんなの予想・コメント', `
+      <p>レースの「みんな」タブで、メンバーの印と買い目が見られます。${revealText}</p>
+      <p>「コメント」タブはレースごとの掲示板です。自分のコメントは右のゴミ箱アイコンで消せます。</p>
+      <p>名前やアイコンをタップすると、その人のページ（収支・予想の履歴）が開きます。</p>`)}
+    ${sec('rank', 'ランキング・マイページの見方', `
+      <dl class="hp-dl">
+        <dt>収支</dt><dd>払戻の合計 − 購入額の合計。プラスなら勝ち。</dd>
+        <dt>回収率</dt><dd>払戻 ÷ 購入額。100%を超えればプラス。</dd>
+        <dt>的中率</dt><dd>買い目を入れたレースのうち、払戻があったレースの割合。</dd>
+        <dt>◎勝率・◎複勝率</dt><dd>本命（◎）にした馬が1着・3着以内に来た割合。見る目の指標です。</dd>
+      </dl>
+      <p>マイページでは月ごとの収支グラフ、予想の履歴、名前・ひとこと・色・暗証番号・表示テーマ（ライト/ダーク）の変更ができます。</p>`)}
+    ${sec('early', '枠順が決まる前のレース・この先の大レース', `
+      <p>G1などの大きなレースは、約2週間前から<b>出走予定馬（特別登録馬）</b>が出ます。JRA公式の「特別レース登録馬」とnetkeibaから自動で取り込み、トップの<b>「この先の大レース」</b>に出します。</p>
+      <p>枠順が決まる前でも印は付けられます。枠順が決まると、付けた印はそのまま馬番に引き継がれます。買い目は枠順確定後（木〜金曜）に作れます。</p>`)}
+    ${sec('install', 'スマホのホーム画面に追加する', `
+      <p><b>iPhone（Safari）</b> 下の共有ボタン <span class="hp-key">□↑</span> →「ホーム画面に追加」。</p>
+      <p><b>Android（Chrome）</b> 右上の <span class="hp-key">⋮</span> →「ホーム画面に追加」または「アプリをインストール」。</p>
+      <p class="hint">アプリのように全画面で開けます。ログインは端末に保存されるので、次からは入力不要です。</p>`)}
+    ${sec('words', '競馬用語ミニ辞典', `<dl class="hp-dl">${HELP_WORDS.map(([w, d]) => `<dt>${w}</dt><dd>${d}</dd>`).join('')}</dl>`)}
+    ${sec('faq', 'こまったとき', `
+      <dl class="hp-dl">
+        <dt>レースが出てこない</dt><dd>出馬表は開催の2日前（木曜）ごろに出ます。大きなレースは「この先の大レース」に先に出ます。取り込みは自動で、少し時間がかかることがあります。</dd>
+        <dt>予想が保存されない</dt><dd>下の「予想を保存」を押したか確認してください。発走時刻を過ぎると保存できません。</dd>
+        <dt>暗証番号を忘れた</dt><dd>管理者に相談してください。</dd>
+        <dt>画面がおかしい</dt><dd>ページを再読み込みしてください。</dd>
+      </dl>`)}
+    ${state.me ? '' : '<p class="center"><a class="btn primary" href="#/login">ログイン画面へ</a></p>'}`;
+  if (want) {
+    const el = document.getElementById(`help-${want}`);
+    if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); }
+  }
 }
 
 // ---------- 管理 ----------

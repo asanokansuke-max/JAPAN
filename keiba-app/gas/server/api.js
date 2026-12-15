@@ -80,6 +80,7 @@ on('POST', /^\/api\/logout$/, { auth: false }, () => ({ ok: true }));
 on('GET', /^\/api\/me$/, { auth: false }, ({ user }) => ({
   user: publicUser(user),
   needPasscode: !!config.groupPasscode,
+  reveal: config.reveal,
   today: todayJst(),
   marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES,
 }));
@@ -239,6 +240,14 @@ on('POST', /^\/api\/admin\/fetch$/, { admin: true }, ({ body }) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) fail(400, '日付を YYYY-MM-DD で指定してください');
     const n = scheduler.fetchRaceList(date);
     return { ok: true, message: `${date} のレースを ${n} 件取得しました` };
+  }
+  if (kind === 'jra') {
+    // JRA 公式「特別レース登録馬」をまとめて取り直す
+    const n = scheduler.fetchJraIndex();
+    const ids = Object.keys(loadCore().meta.jra || {});
+    let got = 0;
+    for (const x of ids) { try { if (scheduler.fetchJraRace(x)) got++; } catch (e) { /* 次へ */ } }
+    return { ok: true, message: `JRA の特別レース登録馬: ${n} レースを確認、${got} レースに登録馬を入れました` };
   }
   if (!/^\d{12}$/.test(id || '')) fail(400, 'race_id（12桁）を指定してください');
   if (!loadCore().races[id]) {
