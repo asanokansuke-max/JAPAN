@@ -162,10 +162,12 @@ export function fetchJraIndex() {
     core.meta.jraIndexCname = cname;
     core.meta.jra = {};
     for (const x of list) {
+      // JRA 公式のページへのリンク用に覚えておく
+      if (core.races[x.id]) core.races[x.id].jraCname = x.cname;
       if (!jraWanted(core, x, today)) continue;
       core.meta.jra[x.id] = x.cname;
       // まだ無いレースは、名前と日付だけ先に入れておく
-      if (!core.races[x.id]) upsertLite(core, { ...parseRaceId(x.id), date: x.date, name: x.name, grade: x.grade });
+      if (!core.races[x.id]) upsertLite(core, { ...parseRaceId(x.id), date: x.date, name: x.name, grade: x.grade, jraCname: x.cname });
       n++;
     }
     addFetchLog(core, 'info', `JRA 特別レース登録馬 ${list.length}レース（取りに行く ${n}）`);

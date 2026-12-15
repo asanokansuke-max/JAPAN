@@ -579,7 +579,8 @@ table.entries { table-layout: fixed; }
 .race-step a:hover { background: var(--soft); }
 .race-step .off { color: var(--line); padding: 0 8px; }
 .race-step b { padding: 0 8px; font-size: 14px; }
-.src-link { float: right; font-size: 12px; font-weight: 800; text-decoration: none; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.22); color: inherit; position: relative; z-index: 1; }
+.src-links { float: right; display: flex; gap: 6px; position: relative; z-index: 1; }
+.src-link { font-size: 12px; font-weight: 800; text-decoration: none; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.22); color: inherit; position: relative; z-index: 1; }
 .hero-G1 .src-link { background: rgba(43,29,0,.12); }
 
 /* ---------- 出馬表（1頭ずつのカード行） ---------- */

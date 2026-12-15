@@ -685,7 +685,7 @@ async function renderRace(id, tab) {
       </span>
     </nav>
     <div class="card race-head hero ${gradeRank(race.grade) <= 3 ? `hero-${esc(race.grade)}` : ''}">
-      <a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">元のページ ↗</a>
+      <span class="src-links"><a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">netkeiba ↗</a><a class="src-link" href="${esc(jraLink(race, started))}" target="_blank" rel="noopener">JRA ↗</a></span>
       ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
@@ -1382,6 +1382,15 @@ function paneAll(data) {
   pane.querySelectorAll('[data-share]').forEach((b) => {
     b.onclick = () => { const p = data.predictions.find((x) => x.key === b.dataset.share); if (p) shareCard(p, race); };
   });
+}
+
+// JRA 公式のページ。レースごとの URL は作れないので、段階に合わせた一覧ページへ
+//   結果が出たら「レース結果」、枠順確定後は「出馬表」、確定前は「特別レース登録馬」（分かればそのレースの頁）
+function jraLink(race, started) {
+  const base = 'https://www.jra.go.jp/JRADB/';
+  if (race.result?.order?.length || started) return `${base}accessS.html?CNAME=pw01sli00/AF`;
+  if (isDrawFixed(race.entries)) return `${base}accessD.html?CNAME=pw01dli00/F3`;
+  return `${base}accessT.html?CNAME=${race.jraCname || 'pw03trl00/29'}`;
 }
 
 // AI予想がまだ無いときの案内
