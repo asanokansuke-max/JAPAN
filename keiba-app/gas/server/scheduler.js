@@ -14,6 +14,7 @@ import {
 } from './store.js';
 import { todayJst, addDays, jstParts } from '../../src/time.js';
 import { migrateMarks } from '../../src/bets.js';
+import { API_VERSION } from '../../src/bets.js';
 import { urls, parseJockeyName, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
 import { aiPredict, AI_USER } from '../../src/ai.js';
 import { jraUrls, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
@@ -452,7 +453,7 @@ function describePage(label, url, page) {
 export function probeReport(date) {
   const core = loadCore();
   const nowJ = jstParts(new Date());
-  const out = [`${date} の確認（${nowJ.date} ${nowJ.time} 調べ）`];
+  const out = [`${date} の確認（${nowJ.date} ${nowJ.time} 調べ・サーバー版 ${API_VERSION}）`];
   const listUrl = urls.raceList(date.replace(/-/g, ''));
   const listPage = rawFetch(listUrl);
   out.push(...describePage('レース一覧', listUrl, listPage));
@@ -477,6 +478,11 @@ export function probeReport(date) {
       const cell = /<td[^>]*(?:Popular|Odds)[^>]*>[\s\S]{0,200}?<\/td>/i.exec(page.text);
       out.push(`オッズのセル: ${cell ? cell[0].replace(/\s+/g, ' ').slice(0, 200) : '見つからない'}`);
     }
+    // アプリに保存されているこのレースのオッズ
+    const lite = core.races[id];
+    const file = lite ? readRaceFile(core, id) : null;
+    const es = file?.entries || [];
+    out.push(`■ アプリの保存: 馬 ${es.length}頭 / 番号あり ${es.filter((e) => (e.umaban ?? e.oddsKey) != null).length}頭 / オッズあり ${es.filter((e) => e.odds).length}頭 / 種類 ${lite?.oddsKind || '-'} / オッズ取得 ${lite?.oddsUpdatedAt ? jstParts(new Date(lite.oddsUpdatedAt)).time : 'まだ'}（${lite?.oddsUpdatedAt?.slice(5, 10) || ''}） / 出馬表取得 ${lite?.entriesUpdatedAt?.slice(5, 16) || 'まだ'}`);
     // オッズ API（発売前は予想オッズが返るか）
     for (const action of ['init', 'update']) {
       const ou = urls.odds(id, action);
@@ -502,6 +508,9 @@ export function probeReport(date) {
   out.push('', `先の大レースの候補（11R）: ${ahead.map((x) => `${x.id}(${x.date.slice(5)})`).join(', ') || 'なし'}`);
   const big = Object.values(core.races).filter((r) => r.date > addDays(todayJst(), 6) && r.hasEntries);
   out.push(`見つかっている先のレース: ${big.map((r) => `${r.date.slice(5)} ${r.name || r.id}`).join(' / ') || 'なし'}`);
+  // オッズ取得のエラー（新しい順に5件）
+  const oddsErr = (core.meta.fetchLog || []).filter((l) => l.level === 'error' && /^odds /.test(l.message)).slice(0, 5);
+  out.push('', `■ オッズ取得のエラー: ${oddsErr.length ? oddsErr.map((l) => `${l.at.slice(5, 16)} ${l.message.slice(0, 120)}`).join(' / ') : 'なし'}`);
   // 騎手のフルネーム
   const jk = core.meta.jockeys || {};
   const missIds = Object.keys(core.meta.jockeyMiss || {}).concat(Object.keys(jk).filter((k) => !jk[k]));
