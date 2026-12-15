@@ -85,6 +85,7 @@ on('GET', /^\/api\/me$/, { auth: false }, ({ user }) => ({
   reveal: config.reveal,
   apiVersion: API_VERSION,
   ai: config.aiEnabled,
+  appUrl: config.appUrl,
   today: todayJst(),
   marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES,
 }));

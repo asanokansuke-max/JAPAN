@@ -13,6 +13,13 @@
     history.replaceState(null, '', location.pathname + location.hash);
   }
 
+  // ?t=… 付きで開くと、ログイン状態を引き継ぐ（GAS の画面の「アプリ版を開く」から）
+  var t = /[?&]t=([^&#]+)/.exec(location.search);
+  if (t) {
+    try { localStorage.setItem('keiba-board-token', decodeURIComponent(t[1])); } catch (e) { /* 保存できない端末 */ }
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }

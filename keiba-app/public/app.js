@@ -326,6 +326,20 @@ setTimeout(() => {
 nav.start();
 
 // ---------- ログイン ----------
+// GAS の画面（Google のページの中）で開いているか
+const isGasPage = () => !!window.google?.script?.run;
+const APP_HINT_KEY = 'keiba-board-app-hint';
+// GAS の画面で開いている人に、ログインが保存されるアプリ版を案内する（ログインしたまま移れる）
+function appVersionCard() {
+  if (!isGasPage() || !state.info?.appUrl || localStorage.getItem(APP_HINT_KEY)) return '';
+  let token = '';
+  try { token = localStorage.getItem('keiba-board-token') || ''; } catch (e) { /* 読めない端末 */ }
+  const href = `${state.info.appUrl}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
+  return `<div class="card app-hint"><b>📱 ログインを毎回しなくてよくなります</b>
+    <p>アプリ版で開いて「ホーム画面に追加」すると、ログインが保存されます（このボタンならログインしたまま移れます）。</p>
+    <div class="ah-btns"><a class="btn primary small" href="${esc(href)}" target="_top">アプリ版を開く</a><button type="button" class="btn small" id="app-hint-x">今は使わない</button></div></div>`;
+}
+
 function renderLogin() {
   setNav(null);
   const need = state.info?.needPasscode;
@@ -339,7 +353,9 @@ function renderLogin() {
     <p class="error" id="err"></p>
     <button class="btn primary" style="width:100%">ログイン / 登録</button>
     <a class="login-help" href="#/help">はじめての人へ・使い方を見る</a>
-  </form>`;
+  </form>
+  ${isGasPage() && state.info?.appUrl ? `<div class="card app-hint"><b>毎回ログインが必要になるときは</b>
+    <p>この画面（Google のページ）は、iPhone などではログインが保存されないことがあります。<a href="${esc(state.info.appUrl)}" target="_top">アプリ版</a>で開いてホーム画面に追加すると、ログインが保存されます。</p></div>` : ''}`;
   document.getElementById('login').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);
@@ -498,6 +514,7 @@ async function renderHome(date) {
   $app.innerHTML = `
     ${dateBar}
     ${staleServerCard()}
+    ${appVersionCard()}
     ${hitsSection(home.hits)}
     ${showTip ? `<div class="card help-tip"><span class="ht-ic" aria-hidden="true">?</span><a href="#/help"><b>はじめての人へ</b><small>予想のしかた・馬券の種類・用語をまとめました</small></a><button class="ht-x" aria-label="閉じる">×</button></div>` : ''}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
@@ -525,6 +542,10 @@ async function renderHome(date) {
       </details>`;
     }).join('')}`;
   celebrateHits(home.hits);
+  $app.querySelector('#app-hint-x')?.addEventListener('click', (ev) => {
+    localStorage.setItem(APP_HINT_KEY, '1');
+    ev.target.closest('.app-hint')?.remove();
+  });
   $app.querySelector('.help-tip .ht-x')?.addEventListener('click', (ev) => {
     localStorage.setItem(HELP_TIP_KEY, '1');
     ev.target.closest('.help-tip').remove();
@@ -1944,6 +1965,7 @@ function renderHelp(want) {
       <dl class="hp-dl">
         <dt>レースが出てこない</dt><dd>出馬表は開催の2日前（木曜）ごろに出ます。大きなレースは「この先の大レース」に先に出ます。取り込みは自動で、少し時間がかかることがあります。</dd>
         <dt>予想が保存されない</dt><dd>下の「予想を保存」を押したか確認してください。発走時刻を過ぎると保存できません。</dd>
+        <dt>毎回ログインが必要になる</dt><dd>Google のページ（script.google.com の URL）で開くと、iPhone などではログインが保存されません。アプリ版（GitHub Pages の URL）で開いて「ホーム画面に追加」してください。LINE の中のブラウザで開いた場合も保存されないことがあるので、Safari や Chrome で開いてください。</dd>
         <dt>暗証番号を忘れた</dt><dd>管理者に相談してください。</dd>
         <dt>画面がおかしい</dt><dd>ページを再読み込みしてください。</dd>
       </dl>`)}

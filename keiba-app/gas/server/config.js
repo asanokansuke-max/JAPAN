@@ -14,6 +14,8 @@ export const config = {
   get adminNames() { return prop('ADMIN_NAMES').split(',').map((s) => s.trim()).filter(Boolean); },
   get reveal() { return prop('REVEAL', 'after-own'); },
   get fetchEnabled() { return prop('FETCH_ENABLED', '1') !== '0'; },
+  // GitHub Pages のアプリ版の URL（GAS の画面からの案内に使う。空なら案内しない）
+  get appUrl() { return prop('APP_URL', 'https://asanokansuke-max.github.io/keiba-board/'); },
   get aiEnabled() { return prop('AI_ENABLED', '1') !== '0'; },
   fetchDelayMs: 1000, // リクエストの間隔（相手サーバーへの配慮）
   oddsIntervalMin: 10, // 発走3時間前からのオッズ更新間隔
