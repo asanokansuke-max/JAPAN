@@ -44,6 +44,27 @@ async function withBusy(btn, fn) {
   }
 }
 
+// 確認・入力のダイアログ（GAS の画面の中ではブラウザの confirm / prompt が出ないことがあるので自前で出す）
+function dialog({ message, ok = 'OK', input = null }) {
+  return new Promise((resolve) => {
+    const d = document.createElement('div');
+    d.className = 'dlg';
+    d.innerHTML = `<div class="dlg-back"></div><div class="dlg-box" role="dialog" aria-modal="true">
+      <p>${esc(message)}</p>
+      ${input ? `<input class="dlg-in" ${input.inputmode ? `inputmode="${input.inputmode}"` : ''} autocomplete="off">` : ''}
+      <div class="dlg-btns"><button class="btn" data-v="0">やめる</button><button class="btn ${ok === '削除する' ? 'danger' : 'primary'}" data-v="1">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(d);
+    const inp = d.querySelector('.dlg-in');
+    const done = (v) => { d.remove(); resolve(v); };
+    d.querySelector('[data-v="0"]').onclick = () => done(input ? null : false);
+    d.querySelector('.dlg-back').onclick = () => done(input ? null : false);
+    d.querySelector('[data-v="1"]').onclick = () => done(input ? inp.value.trim() || null : true);
+    (inp || d.querySelector('[data-v="1"]')).focus();
+  });
+}
+const askConfirm = (message, ok) => dialog({ message, ok });
+const askInput = (message, input = {}) => dialog({ message, input });
+
 /** 保存などの間、画面の下に「◯◯中…」の吹き出しを出し、終わったら結果を出す */
 async function withPopup(message, fn, done) {
   const pop = document.getElementById('busy-pop');
@@ -475,6 +496,7 @@ async function renderRace(id, tab) {
     tickets: (mine?.tickets || []).map(({ type, mode, cols, amount }) => ({ type, mode, cols, amount })),
     comment: mine?.comment || '',
   };
+  state.savedOnce = !!mine;
   const locked = started && !state.me.isAdmin;
   tab ||= race.result?.confirmed ? 'result' : 'card';
 
@@ -671,8 +693,25 @@ function paneCard(data, draft, locked) {
       <ul class="ticket-list" id="tickets"></ul>
       ${locked ? '' : '<div id="builder"></div>'}
       <label class="field"><span>見解・コメント</span><textarea id="comment" maxlength="1000" ${locked ? 'disabled' : ''} placeholder="狙い、展開予想など">${esc(draft.comment)}</textarea></label>
-      ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<div class="save-bar"><span class="total" id="grand"></span><button class="btn primary big" id="save">予想を保存</button></div>'}
-    </div>`;
+      ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<p class="muted small t-total" id="grand"></p>'}
+    </div>
+    ${locked ? '' : `<div class="save-dock" id="save-dock">
+      <div class="sd-info"><b id="sd-state"></b><small id="sd-sum"></small></div>
+      <button class="btn primary big" id="save">予想を保存</button>
+    </div>`}`;
+
+  // 画面の下の「予想を保存」の帯: 印・買い目・コメントをまとめて保存する
+  function updateDock() {
+    const st = document.getElementById('sd-state');
+    if (!st) return;
+    const nMarks = Object.keys(draft.marks).length;
+    const nPts = draft.tickets.reduce((s, t) => s + expandTicket(t).length, 0);
+    const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
+    st.textContent = state.dirty ? '● 未保存の変更があります' : state.savedOnce ? '✓ 保存済み' : 'まだ保存していません';
+    st.className = state.dirty ? 'dirty' : state.savedOnce ? 'saved' : '';
+    document.getElementById('sd-sum').textContent = `印 ${nMarks}頭${nPts ? `・買い目 ${nPts}点 ${yen(total)}` : ''}・コメント${(document.getElementById('comment')?.value || draft.comment).trim() ? 'あり' : 'なし'}`;
+  }
+  function markDirty() { state.dirty = true; updateDock(); }
 
   pane.querySelectorAll('.hr[data-row]').forEach((row) => {
     const toggle = (ev) => {
@@ -697,7 +736,7 @@ function paneCard(data, draft, locked) {
   pane.querySelectorAll('.mark-btn').forEach((btn) => {
     btn.onclick = () => {
       const n = btn.dataset.key;
-      state.dirty = true;
+      markDirty();
       let i = MARK_ORDER.indexOf(draft.marks[n]);
       // 次の印へ（◎○▲が他の馬で使われていたら飛ばす）
       for (;;) {
@@ -723,10 +762,11 @@ function paneCard(data, draft, locked) {
         <span class="t-side"><span class="num">${pts}点×${t.amount}円</span></span>
         ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}</li>`;
     }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
-    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { state.dirty = true; draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
+    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { markDirty(); draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     const g = document.getElementById('grand');
-    if (g) g.innerHTML = `合計 <b>${yen(total)}</b>`;
+    if (g) g.innerHTML = draft.tickets.length ? `買い目の合計 <b>${yen(total)}</b>` : '';
+    updateDock();
   };
 
   // 買い目を組み立てる（JRA の投票画面のように1ステップずつ）
@@ -735,12 +775,12 @@ function paneCard(data, draft, locked) {
     if (!el) return;
     el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${fixed ? '' : 'disabled'}>＋ 買い目を追加</button>
       ${entries.length && !fixed ? '<p class="muted small center">買い目は枠順が決まってから作れます</p>' : ''}`;
-    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { state.dirty = true; draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（保存を忘れずに）'); });
+    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { markDirty(); draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); });
   }
 
   renderTickets();
   renderBuilder();
-  document.getElementById('comment')?.addEventListener('input', () => { state.dirty = true; });
+  document.getElementById('comment')?.addEventListener('input', () => markDirty());
   const save = document.getElementById('save');
   if (save) {
     save.onclick = async () => {
@@ -749,6 +789,8 @@ function paneCard(data, draft, locked) {
       try {
         await withBusy(save, () => withPopup('予想を保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), '予想を保存しました'));
         state.dirty = false;
+        state.savedOnce = true;
+        updateDock();
         if (seq === routeSeq) nav.go(`#/r/${race.id}/all`);
       } catch (e) {
         toast(e.message);
@@ -1094,7 +1136,7 @@ function paneTalk(data) {
         ${cont || mine ? '' : `<b class="tk-name">${esc(c.user?.name)}</b>`}
         <div class="tk-row">
           <div class="tk-bubble" ${mine || state.me.isAdmin ? 'data-can-del' : ''}>${m ? `<span class="tk-tag">${esc(m[1])}</span>` : ''}${esc(text)}</div>
-          <span class="tk-meta">${mine || state.me.isAdmin ? `<button class="tk-del" data-del="${c.id}" aria-label="削除">削除</button>` : ''}<time>${hm(c.createdAt)}</time></span>
+          <span class="tk-meta">${mine || state.me.isAdmin ? `<button class="tk-del" data-del="${c.id}" aria-label="このコメントを削除"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>` : ''}<time>${hm(c.createdAt)}</time></span>
         </div>
       </div>
     </li>`;
@@ -1137,15 +1179,9 @@ function paneTalk(data) {
       last?.scrollIntoView({ block: 'center' });
     } catch (e) { toast(e.message); send.disabled = false; }
   };
-  // 吹き出しをタップすると削除ボタンが出る
-  pane.querySelectorAll('[data-can-del]').forEach((el) => el.addEventListener('click', () => {
-    const li = el.closest('.tk');
-    pane.querySelectorAll('.tk.sel').forEach((x) => x !== li && x.classList.remove('sel'));
-    li.classList.toggle('sel');
-  }));
   pane.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm('このコメントを削除しますか？')) return;
+      if (!await askConfirm('このコメントを削除しますか？', '削除する')) return;
       const seq = routeSeq;
       try {
         await withPopup('削除しています…', () => api(`/api/comments/${b.dataset.del}`, { method: 'DELETE' }), '削除しました');
@@ -1289,7 +1325,7 @@ async function renderAdmin() {
   document.getElementById('f-race').onsubmit = (ev) => { ev.preventDefault(); run({ kind: ev.target.kind.value, id: ev.target.raceId.value.trim() }, ev.target.querySelector('button')); };
   $app.querySelectorAll('[data-reset]').forEach((b) => {
     b.onclick = async () => {
-      const pin = prompt(`${b.dataset.name} さんの新しい暗証番号（4〜8桁）`);
+      const pin = await askInput(`${b.dataset.name} さんの新しい暗証番号（4〜8桁）`, { inputmode: 'numeric' });
       if (!pin) return;
       try { await api(`/api/admin/users/${b.dataset.reset}/reset-pin`, { method: 'POST', body: { pin } }); toast('再設定しました'); } catch (e) { toast(e.message); }
     };

@@ -947,3 +947,32 @@ pre.probe { white-space: pre-wrap; word-break: break-all; font-size: 11px; line-
 .ah-side { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; text-align: center; }
 .ah-side b { font-size: 16px; color: var(--text); }
 .ah-side.mine { color: #138a55; }
+
+/* 予想を保存の帯（画面の下に固定。印・買い目・コメントをまとめて保存） */
+.save-dock { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; gap: 12px;
+  margin: 12px 0 4px; padding: 10px 10px 10px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 8px 28px rgba(0, 60, 30, .18); }
+.save-dock .sd-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.save-dock .sd-info b { font-size: 13px; }
+.save-dock .sd-info b.dirty { color: #e8590c; }
+.save-dock .sd-info b.saved { color: #138a55; }
+.save-dock .sd-info small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.save-dock .btn { flex: none; }
+.t-total { text-align: right; margin: 4px 2px 0; }
+.t-total:empty { display: none; }
+
+/* コメントの削除（自分のコメントにはいつも出す） */
+.tk-del, .tk.sel .tk-del { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--soft); color: var(--muted); cursor: pointer; }
+.tk-del svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tk-del:active { background: #ffe3ea; color: #ff3b6b; }
+.tk-bubble[data-can-del] { cursor: default; }
+
+/* 確認ダイアログ */
+.dlg { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; }
+.dlg-back { position: absolute; inset: 0; background: rgba(10, 30, 20, .45); }
+.dlg-box { position: relative; width: min(360px, 100%); background: var(--card); border-radius: 22px; padding: 22px 20px 16px; box-shadow: 0 20px 60px rgba(0,0,0,.3); animation: up .18s ease-out; }
+.dlg-box p { margin: 0 0 14px; font-weight: 700; line-height: 1.6; }
+.dlg-in { width: 100%; margin-bottom: 14px; }
+.dlg-btns { display: flex; gap: 10px; justify-content: flex-end; }
+.btn.danger { background: #ff3b6b; border-color: #ff3b6b; color: #fff; box-shadow: 0 4px 0 #c9264f; }
