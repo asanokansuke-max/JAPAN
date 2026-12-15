@@ -161,3 +161,73 @@ export function migrateMarks(marks, entries = []) {
   }
   return out;
 }
+
+// ---------- 払戻の目安（単勝オッズからの推定） ----------
+// 単勝オッズから各馬の勝つ確率を出し（Harville の考え方）、組み合わせの確率から
+// 「当たったら100円あたりいくらくらいか」を見積もる。実際のオッズとはずれるので目安。
+// JRA の控除率: 単勝・複勝20% / 枠連・馬連・ワイド22.5% / 馬単・3連複25% / 3連単27.5%
+const TAKEOUT = { tansho: 0.2, fukusho: 0.2, wakuren: 0.225, umaren: 0.225, wide: 0.225, umatan: 0.25, sanrenpuku: 0.25, sanrentan: 0.275 };
+
+function winProbs(entries) {
+  const live = entries.filter((e) => !e.scratched && e.umaban != null);
+  const withOdds = live.filter((e) => e.odds > 0);
+  if (live.length < 2 || withOdds.length < live.length * 0.8) return null;
+  const worst = Math.max(...withOdds.map((e) => e.odds));
+  const inv = new Map(live.map((e) => [e.umaban, 1 / (e.odds > 0 ? e.odds : worst * 1.5)]));
+  const sum = [...inv.values()].reduce((a, b) => a + b, 0);
+  return new Map([...inv].map(([k, v]) => [k, v / sum]));
+}
+
+/**
+ * 買い目の払戻の目安。単勝オッズが揃っていないときは null。
+ * 返り値: { min, max } は1点あたり（100円あたり）の払戻、
+ *        hitMin・hitMax は買った金額で当たったときの払戻、perCombo は組み合わせごと
+ */
+export function estimatePayout(ticket, entries) {
+  const def = BET_TYPES[ticket.type];
+  const p = def && winProbs(entries || []);
+  if (!p) return null;
+  const P = (n) => p.get(n) || 0;
+  const horses = [...p.keys()];
+  const exacta = (a, b) => (a === b ? 0 : P(a) * P(b) / Math.max(1e-9, 1 - P(a)));
+  const trifecta = (a, b, c) => (a === b || b === c || a === c ? 0 : exacta(a, b) * P(c) / Math.max(1e-9, 1 - P(a) - P(b)));
+  const trio = (a, b, c) => trifecta(a, b, c) + trifecta(a, c, b) + trifecta(b, a, c) + trifecta(b, c, a) + trifecta(c, a, b) + trifecta(c, b, a);
+  const quinella = (a, b) => exacta(a, b) + exacta(b, a);
+  const top3 = (a) => horses.reduce((s, b) => s + (b === a ? 0 : horses.reduce((t, c) => t + (c === a || c === b ? 0 : trio(a, b, c)), 0)), 0) / 2;
+  const wide = (a, b) => horses.reduce((s, c) => s + (c === a || c === b ? 0 : trio(a, b, c)), 0);
+  const frame = (f) => entries.filter((e) => !e.scratched && e.waku === f && p.has(e.umaban)).map((e) => e.umaban);
+  const prob = (c) => {
+    switch (ticket.type) {
+      case 'tansho': return P(c[0]);
+      case 'fukusho': return top3(c[0]);
+      case 'umaren': return quinella(c[0], c[1]);
+      case 'wide': return wide(c[0], c[1]);
+      case 'umatan': return exacta(c[0], c[1]);
+      case 'sanrenpuku': return trio(c[0], c[1], c[2]);
+      case 'sanrentan': return trifecta(c[0], c[1], c[2]);
+      case 'wakuren': {
+        const A = frame(c[0]);
+        const B = frame(c[1]);
+        let s = 0;
+        for (const a of A) for (const b of B) if (a !== b) s += c[0] === c[1] ? quinella(a, b) / 2 : quinella(a, b);
+        return s;
+      }
+      default: return 0;
+    }
+  };
+  const perCombo = expandTicket(ticket).map((combo) => {
+    const pr = prob(combo);
+    // 単勝は単勝オッズそのもの。ほかは確率から（最低110円）
+    const odds = ticket.type === 'tansho' ? (entries.find((e) => e.umaban === combo[0])?.odds || 0) : 0;
+    const pay = odds > 0 ? Math.round(odds * 100) : pr > 0 ? Math.max(110, Math.floor(((1 - TAKEOUT[ticket.type]) / pr) * 100 / 10) * 10) : null;
+    return { combo, prob: pr, pay };
+  }).filter((x) => x.pay);
+  if (!perCombo.length) return null;
+  const pays = perCombo.map((x) => x.pay);
+  const unit = (Number(ticket.amount) || 100) / 100;
+  const min = Math.min(...pays);
+  const max = Math.max(...pays);
+  // 当たる確率（どれか1つ当たる確率の目安。複勝・ワイドは重なりがあるので上限1）
+  const hitProb = Math.min(1, perCombo.reduce((s, x) => s + x.prob, 0));
+  return { min, max, hitMin: Math.round(min * unit), hitMax: Math.round(max * unit), hitProb, perCombo };
+}

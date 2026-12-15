@@ -191,6 +191,7 @@ export function fetchOdds(id) {
     const lite = core.races[id];
     if (lite) lite.oddsUpdatedAt = nowIso();
     if (!o || !file?.entries || !lite) return;
+    if (file.entries.some((e) => o.odds[e.umaban]?.odds)) lite.oddsKind = o.status === 'yoso' ? 'yoso' : 'live';
     for (const e of file.entries) {
       const x = o.odds[e.umaban];
       if (x) { e.odds = x.odds; e.ninki = x.ninki; }
@@ -400,7 +401,7 @@ export function probeReport(date) {
     out.push('', ...describePage(`出馬表 ${id}`, url, page));
     if (page.code === 200) {
       const r = parseShutuba(page.text, id);
-      out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'}`);
+      out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'} / オッズあり ${r.entries.filter((e) => e.odds).length}頭${r.oddsKind === 'yoso' ? '（予想オッズ）' : ''}`);
     }
   }
   // 枠順確定前のレースの近5走ページ

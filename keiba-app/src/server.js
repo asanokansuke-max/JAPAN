@@ -5,7 +5,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import { load, flush, getDb, save, newId, secret } from './store.js';
 import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from './bets.js';
-import { judgePrediction, ranking } from './stats.js';
+import { judgePrediction, ranking, recentHits } from './stats.js';
 import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
 import { todayJst } from './time.js';
@@ -108,7 +108,7 @@ app.get('/api/dates', auth, (req, res) => {
 
 // 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
 app.get('/api/home', auth, (req, res) => {
-  res.json(buildHome(Object.values(getDb().races), req.query.date, todayJst(), (r) => raceSummary(r, req.user.id)));
+  res.json({ ...buildHome(Object.values(getDb().races), req.query.date, todayJst(), (r) => raceSummary(r, req.user.id)), hits: recentHits(getDb(), todayJst()) });
 });
 
 app.get('/api/races', auth, (req, res) => {

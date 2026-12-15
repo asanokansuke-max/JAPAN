@@ -107,6 +107,36 @@ export function parseShutuba(html, id) {
   const d = (/kaisai_date=(\d{4})(\d{2})(\d{2})/.exec(dateHref) || []);
   const date = d[1] ? `${d[1]}-${d[2]}-${d[3]}` : undefined;
 
+  // オッズの列: 発売前は見出しが「予想オッズ」（枠順確定前でも馬名ごとに出る）
+  let oddsCol = -1;
+  let oddsHead = '';
+  $('tr.Header, thead tr').each((_, tr) => {
+    if (oddsCol >= 0) return;
+    let col = 0;
+    $(tr).find('th, td').each((__, th) => {
+      const t = clean($(th).text());
+      if (oddsCol < 0 && /オッズ/.test(t)) { oddsCol = col; oddsHead = t; }
+      col += Number($(th).attr('colspan')) || 1;
+    });
+  });
+  const yoso = /予想/.test(oddsHead);
+  const cellAt = ($tr, index) => {
+    let col = 0;
+    let hit = null;
+    $tr.children('td, th').each((_, td) => {
+      if (hit) return;
+      const span = Number($(td).attr('colspan')) || 1;
+      if (index >= col && index < col + span) hit = $(td);
+      col += span;
+    });
+    return hit;
+  };
+  const oddsOf = ($tr) => {
+    let v = toNum(clean($tr.find('.Popular span, td.Popular').first().text()));
+    if ((v == null || v <= 0) && oddsCol >= 0) v = toNum(clean(cellAt($tr, oddsCol)?.text()));
+    return v != null && v > 0 ? v : null;
+  };
+
   const entries = [];
   $('tr.HorseList').each((_, tr) => {
     const $tr = $(tr);
@@ -117,7 +147,7 @@ export function parseShutuba(html, id) {
     const name = clean($tr.find('.HorseName a').first().text() || $tr.find('.HorseName').first().text());
     if (!name) return;
     const barei = $tr.find('td.Barei').first();
-    const odds = toNum(clean($tr.find('.Popular span, td.Popular').first().text()));
+    const odds = oddsOf($tr);
     const horseHref = $tr.find('.HorseName a, a[href*="/horse/"]').first().attr('href') || '';
     entries.push({
       waku, umaban, name,
@@ -152,14 +182,20 @@ export function parseShutuba(html, id) {
         jockey: clean($tr.find('a[href*="/jockey/"]').first().text()),
         jockeyId: jockeyIdOf($tr.find('a[href*="/jockey/"]').first().attr('href')),
         trainer: clean($tr.find('a[href*="/trainer/"]').first().text()),
-        bodyWeight: '', odds: null, ninki: null, scratched: /取消|除外|回避/.test(text),
+        bodyWeight: '', odds: oddsOf($tr), ninki: null, scratched: /取消|除外|回避/.test(text),
       });
     });
+  }
+
+  // 人気が出ていない（予想オッズなど）ときは、オッズの低い順に数える
+  if (entries.some((e) => e.odds) && !entries.some((e) => e.ninki)) {
+    [...entries].filter((e) => e.odds && !e.scratched).sort((a, b) => a.odds - b.odds).forEach((e, i) => { e.ninki = i + 1; });
   }
 
   return {
     ...info,
     date,
+    oddsKind: entries.some((e) => e.odds) ? (yoso ? 'yoso' : 'live') : undefined,
     name: clean(nameEl.clone().children('span').remove().end().text()) || undefined,
     grade: gradeFromClass($('.RaceName [class*="Icon_GradeType"]').first().attr('class')) || undefined,
     startTime: time || undefined,

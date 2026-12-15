@@ -1,7 +1,7 @@
 // プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
 import { todayJst } from '../src/time.js';
 import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
-import { judgePrediction, ranking } from '../src/stats.js';
+import { judgePrediction, ranking, recentHits } from '../src/stats.js';
 import { makeDemoData } from '../src/demo-data.js';
 import { summarizeRace, summarizeDates, buildHome } from '../src/summary.js';
 import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from '../src/profile.js';
@@ -39,10 +39,10 @@ function routeApi(method, path, body) {
     return { data: { dates: summarizeDates(Object.values(db.races)) } };
   }
   if (p === '/api/home') {
-    return { data: buildHome(Object.values(db.races), url.searchParams.get('date'), todayJst(), (r) => {
+    return { data: { ...buildHome(Object.values(db.races), url.searchParams.get('date'), todayJst(), (r) => {
       const preds = Object.values(db.predictions).filter((x) => x.raceId === r.id);
       return summarizeRace(r, preds, me.id, db.comments.filter((c) => c.raceId === r.id).length);
-    }) };
+    }), hits: recentHits(db, todayJst()) } };
   }
   if (p === '/api/races') {
     const date = url.searchParams.get('date');

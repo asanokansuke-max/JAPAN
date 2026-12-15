@@ -1,4 +1,4 @@
-import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed } from '/lib/bets.js';
+import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed, estimatePayout } from '/lib/bets.js';
 
 const $app = document.getElementById('app');
 const state = { me: null, info: null, venue: null };
@@ -381,6 +381,71 @@ function countdown(iso) {
 const openVenues = new Set((() => { try { return JSON.parse(sessionStorage.getItem('openVenues') || '[]'); } catch { return []; } })());
 const rememberVenues = () => { try { sessionStorage.setItem('openVenues', JSON.stringify([...openVenues])); } catch { /* 保存できなくても動く */ } };
 
+// ---------- 的中のお祝い ----------
+const HIT_SEEN_KEY = 'keiba-board-hits-seen';
+const seenHits = () => { try { return new Set(JSON.parse(localStorage.getItem(HIT_SEEN_KEY) || '[]')); } catch { return new Set(); } };
+function markHitsSeen(keys) {
+  const s = seenHits();
+  keys.forEach((k) => s.add(k));
+  localStorage.setItem(HIT_SEEN_KEY, JSON.stringify([...s].slice(-200)));
+}
+function confetti(n = 70) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  box.setAttribute('aria-hidden', 'true');
+  const colors = ['#ff4f8b', '#ffd23f', '#00a862', '#3fa9f5', '#9b6bff', '#ff9f1c'];
+  box.innerHTML = Array.from({ length: n }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-delay:${(Math.random() * 0.6).toFixed(2)}s;animation-duration:${(2.2 + Math.random() * 1.6).toFixed(2)}s;--dx:${Math.round(Math.random() * 160 - 80)}px;--r:${Math.round(Math.random() * 720)}deg;width:${6 + Math.round(Math.random() * 6)}px"></i>`).join('');
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 4800);
+}
+const hitTitle = (h) => `${esc(h.race.venue || '')}${h.race.raceNo}R ${esc(h.race.name || '')}`;
+const hitBest = (h) => (h.best ? `${BET_TYPES[h.best.type]?.label || ''} ${h.best.combo.join(BET_TYPES[h.best.type]?.ordered ? '→' : '-')}` : '');
+function hitsSection(hits) {
+  if (!hits?.length) return '';
+  return `<section class="hits" aria-label="最近の的中">
+    <h2 class="hits-h">🎉 最近の的中</h2>
+    <div class="hits-list">${hits.map((h) => `<a class="hit-card ${h.ret >= 10000 ? 'big' : ''} ${h.user.id === state.me.id ? 'me' : ''}" href="#/r/${h.race.id}/all">
+      <span class="hc-av" style="background:${avatarColor(h.user)}">${esc(h.user.name.slice(0, 1))}</span>
+      <span class="hc-main"><b class="one">${esc(h.user.name)}${h.user.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
+        <small class="one">${hitTitle(h)}</small>
+        <small class="one">${esc(hitBest(h))}</small></span>
+      <span class="hc-pay"><b>${yen(h.ret)}</b><small>${h.invest ? `回収 ${Math.round((h.ret / h.invest) * 100)}%` : ''}</small></span>
+    </a>`).join('')}</div></section>`;
+}
+// 初めて見る的中があれば、お祝いを出す（自分の的中は大きく）
+function celebrateHits(hits) {
+  if (!hits?.length) return;
+  const seen = seenHits();
+  const fresh = hits.filter((h) => !seen.has(h.key));
+  if (!fresh.length) return;
+  markHitsSeen(fresh.map((h) => h.key));
+  const mine = fresh.filter((h) => h.user.id === state.me.id).sort((a, b) => b.ret - a.ret)[0];
+  const big = fresh.filter((h) => h.ret >= 10000).sort((a, b) => b.ret - a.ret)[0];
+  if (mine) {
+    confetti(110);
+    const d = document.createElement('div');
+    d.className = 'dlg';
+    d.innerHTML = `<div class="dlg-back"></div><div class="dlg-box hit-pop" role="dialog" aria-modal="true">
+      <div class="hp-burst" aria-hidden="true">🎯</div>
+      <h2>的中おめでとう！</h2>
+      <p class="hp-race">${hitTitle(mine)}</p>
+      <p class="hp-ticket">${esc(hitBest(mine))}</p>
+      <p class="hp-ret"><b>${yen(mine.ret)}</b><small>払戻（購入 ${yen(mine.invest)}）</small></p>
+      <div class="dlg-btns"><a class="btn" href="#/r/${mine.race.id}/result">結果を見る</a><button class="btn primary" data-v="1">やったー</button></div></div>`;
+    document.body.appendChild(d);
+    const close = () => d.remove();
+    d.querySelector('.dlg-back').onclick = close;
+    d.querySelector('[data-v="1"]').onclick = close;
+    d.querySelector('a').onclick = close;
+  } else if (big) {
+    confetti(70);
+    toast(`🎉 ${big.user.name}さんが ${big.race.venue}${big.race.raceNo}R で ${yen(big.ret)} 的中！`);
+  } else {
+    toast(`🎉 ${fresh[0].user.name}さんが ${fresh[0].race.venue}${fresh[0].race.raceNo}R で的中！`);
+  }
+}
+
 const HELP_TIP_KEY = 'keiba-board-help-tip';
 async function renderHome(date) {
   setNav('home');
@@ -397,6 +462,7 @@ async function renderHome(date) {
   const showTip = !localStorage.getItem(HELP_TIP_KEY);
   $app.innerHTML = `
     ${dateBar}
+    ${hitsSection(home.hits)}
     ${showTip ? `<div class="card help-tip"><span class="ht-ic" aria-hidden="true">?</span><a href="#/help"><b>はじめての人へ</b><small>予想のしかた・馬券の種類・用語をまとめました</small></a><button class="ht-x" aria-label="閉じる">×</button></div>` : ''}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
     ${graded.length ? `<div class="features">${graded.map(featureCard).join('')}</div>` : ''}
@@ -422,6 +488,7 @@ async function renderHome(date) {
         <div class="races">${list.map(raceItem).join('')}</div>
       </details>`;
     }).join('')}`;
+  celebrateHits(home.hits);
   $app.querySelector('.help-tip .ht-x')?.addEventListener('click', (ev) => {
     localStorage.setItem(HELP_TIP_KEY, '1');
     ev.target.closest('.help-tip').remove();
@@ -706,6 +773,14 @@ const BET_HINT = {
   wide: '3着内に2頭', umatan: '1着→2着', sanrenpuku: '1〜3着', sanrentan: '1→2→3着',
 };
 
+// 払戻の目安（単勝オッズからの推定）
+const approxYen = (n) => (n >= 100000 ? `${Math.round(n / 10000).toLocaleString('ja-JP')}万円` : n >= 10000 ? `${(Math.round(n / 1000) / 10).toFixed(1)}万円` : `${n.toLocaleString('ja-JP')}円`);
+function estRange(t, entries) {
+  const e = estimatePayout(t, entries);
+  if (!e) return null;
+  return { ...e, text: e.hitMin === e.hitMax ? `約${approxYen(e.hitMin)}` : `約${approxYen(e.hitMin)}〜${approxYen(e.hitMax)}` };
+}
+
 // 買い目の組み合わせを短く（券種はバッジで出すので省く）
 function ticketShort(t) {
   const def = BET_TYPES[t.type];
@@ -769,7 +844,7 @@ function paneCard(data, draft, locked) {
   pane.innerHTML = `
     ${entries.length ? `<div class="card entry-card ${fixed ? '' : 'predraw'}">
       <div class="entry-head">
-        <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b><span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
+        <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b>${race.oddsKind === 'yoso' && entries.some((e) => e.odds) ? '<span class="tag-yoso" title="発売前のnetkeibaの予想オッズ">予想オッズ</span>' : ''}<span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
         <div class="seg" role="group" aria-label="並び順">
           <button data-sort="umaban" class="${sortBy === 'umaban' ? 'on' : ''}">馬番順</button>
           <button data-sort="ninki" class="${sortBy === 'ninki' ? 'on' : ''}">人気順</button>
@@ -851,7 +926,8 @@ function paneCard(data, draft, locked) {
       return `<li><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
         <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, entries))}</div></div>
         <span class="t-side"><span class="num">${pts}点×${t.amount}円</span></span>
-        ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}</li>`;
+        ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}
+        ${(() => { const e = estRange(t, entries); return e ? `<div class="t-est" title="当たったときの払戻の目安"><span>当たれば</span><b>${e.text}</b></div>` : ''; })()}</li>`;
     }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
     ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { markDirty(); draft.tickets.splice(Number(x.dataset.del), 1); renderTickets(); }; });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
@@ -866,7 +942,7 @@ function paneCard(data, draft, locked) {
     if (!el) return;
     el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${fixed ? '' : 'disabled'}>＋ 買い目を追加</button>
       ${entries.length && !fixed ? '<p class="muted small center">買い目は枠順が決まってから作れます</p>' : ''}`;
-    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { markDirty(); draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); });
+    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { markDirty(); draft.tickets.push(t); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); }, race.oddsKind);
   }
 
   renderTickets();
@@ -898,7 +974,7 @@ const METHODS = {
   formation: { label: 'フォーメーション', hint: '着順ごとに複数選ぶ' },
 };
 
-function openWizard(entries, draft, onAdd) {
+function openWizard(entries, draft, onAdd, oddsKind) {
   const w = { step: 0, type: null, method: null, sel: { p0: [], p1: [], p2: [], axis: [], partners: [], box: [] }, amount: 100 };
   const sheet = document.createElement('div');
   sheet.className = 'sheet-back';
@@ -1008,6 +1084,13 @@ function openWizard(entries, draft, onAdd) {
           <div><span class="bt bt-${w.type}">${def().label}</span><b>${esc(ticketShort(t))}</b></div>
           ${names ? `<div class="t-names">${esc(names)}</div>` : ''}
           <div class="w-total"><span>${pts}点 × ${w.amount.toLocaleString()}円</span><b>${yen(pts * w.amount)}</b></div>
+          ${(() => {
+            const e = t && pts ? estRange(t, entries) : null;
+            if (!e) return '';
+            const pct = e.hitProb * 100;
+            return `<div class="w-est"><span>当たったら</span><b>${e.text}</b></div>
+              <div class="w-est-sub">${oddsKind === 'yoso' ? '予想オッズ' : '単勝オッズ'}からの目安です（実際の払戻とは違います）。当たる見込み ${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%${e.hitMax < pts * w.amount ? '・<b class="minus">当たっても買った金額を下回る組み合わせがあります</b>' : ''}</div>`;
+          })()}
         </div>`;
     } else {
       const sel = w.sel[st.id];

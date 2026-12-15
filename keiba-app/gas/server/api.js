@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
 import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
-import { judgePrediction, ranking } from '../../src/stats.js';
+import { judgePrediction, ranking, recentHits } from '../../src/stats.js';
 import { summarizeRace, summarizeDates, buildHome } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
 import { todayJst } from '../../src/time.js';
@@ -94,7 +94,7 @@ on('GET', /^\/api\/dates$/, {}, ({ core }) => ({ dates: summarizeDates(Object.va
 
 // 開催日の一覧と、その日のレースを1回で（画面を速く出すため）
 on('GET', /^\/api\/home$/, {}, ({ core, query, user }) => {
-  return buildHome(Object.values(core.races), query.date, todayJst(), (r) => raceSummary(core, r, user.id));
+  return { ...buildHome(Object.values(core.races), query.date, todayJst(), (r) => raceSummary(core, r, user.id)), hits: recentHits(core, todayJst()) };
 });
 
 on('GET', /^\/api\/races$/, {}, ({ core, query, user }) => {

@@ -99,3 +99,42 @@ test('メンバーのページ: 他の人の発走前の予想は中身を出さ
   assert.equal(own.history.length, 2);
   assert.equal(own.history[0].honmei.name, 'ミライ');
 });
+
+test('払戻の目安: 単勝はオッズそのまま、組み合わせは確率から見積もる', async () => {
+  const { estimatePayout } = await import('../src/bets.js');
+  const odds = [2.6, 5.1, 7, 9.5, 12, 18, 25, 40];
+  const entries = odds.map((o, i) => ({ umaban: i + 1, waku: i + 1, odds: o }));
+  const tan = estimatePayout({ type: 'tansho', mode: 'form', cols: [[2]], amount: 300 }, entries);
+  assert.equal(tan.min, 510);
+  assert.equal(tan.hitMax, 1530);
+  const fav = estimatePayout({ type: 'sanrentan', mode: 'form', cols: [[1], [2], [3]], amount: 100 }, entries).min;
+  const long = estimatePayout({ type: 'sanrentan', mode: 'form', cols: [[8], [7], [6]], amount: 100 }, entries).min;
+  assert.ok(long > fav * 20, '人気薄の組み合わせほど高い');
+  const box = estimatePayout({ type: 'umaren', mode: 'box', cols: [[1, 2, 3]], amount: 100 }, entries);
+  assert.equal(box.perCombo.length, 3);
+  assert.ok(box.min < box.max);
+  assert.ok(estimatePayout({ type: 'fukusho', mode: 'form', cols: [[1]], amount: 100 }, entries).min >= 110);
+  assert.equal(estimatePayout({ type: 'tansho', mode: 'form', cols: [[1]], amount: 100 }, entries.map((e) => ({ ...e, odds: null }))), null, 'オッズが無ければ出さない');
+});
+
+test('最近の的中: 3日以内の払戻があった予想を新しい順に', async () => {
+  const { recentHits } = await import('../src/stats.js');
+  const result = { confirmed: true, order: [{ rank: 1, umaban: 3 }], payouts: { tansho: [{ combo: [3], pay: 1250 }] } };
+  const db = {
+    users: { u1: { id: 'u1', name: 'たろう' }, u2: { id: 'u2', name: 'はなこ' } },
+    races: {
+      a: { id: 'a', date: '2026-12-13', venue: '中山', raceNo: 11, name: 'A', result },
+      b: { id: 'b', date: '2026-12-01', venue: '中山', raceNo: 11, name: 'B', result },
+    },
+    predictions: {
+      'a:u1': { raceId: 'a', userId: 'u1', marks: {}, tickets: [{ type: 'tansho', mode: 'form', cols: [[3]], amount: 200, points: 1 }] },
+      'a:u2': { raceId: 'a', userId: 'u2', marks: {}, tickets: [{ type: 'tansho', mode: 'form', cols: [[1]], amount: 100, points: 1 }] },
+      'b:u2': { raceId: 'b', userId: 'u2', marks: {}, tickets: [{ type: 'tansho', mode: 'form', cols: [[3]], amount: 100, points: 1 }] },
+    },
+  };
+  const hits = recentHits(db, '2026-12-15');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].user.name, 'たろう');
+  assert.equal(hits[0].ret, 2500);
+  assert.deepEqual(hits[0].best, { type: 'tansho', combo: [3], pay: 1250 });
+});

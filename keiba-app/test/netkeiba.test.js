@@ -117,3 +117,17 @@ test('parsePast: 馬番が空（枠順確定前）でも馬ID・馬名で拾う'
   assert.equal(pastFor(data, { umaban: null, horseId: '2024100001', name: 'サンプルアロー' }).past[0].race, 'デイリー杯2歳S');
   assert.ok(pastFor(data, { umaban: null, name: 'テストブレイブ' }));
 });
+
+test('出馬表: 発売前の「予想オッズ」を読み、人気はオッズの低い順に数える', () => {
+  const html = fx('shutuba.html')
+    .replace('<th>オッズ</th>', '<th>予想オッズ</th>')
+    .replace('<a href="#">テストブレイブ</a>', '<a href="https://db.netkeiba.com/horse/2024100002">テストブレイブ</a>')
+    .replace(/<tr class="HorseList/g, '<tr class="Row')
+    .replace(/<td class="Txt_R Popular"><span id="odds-1_0(\d)">[^<]*<\/span><\/td>/g, (m, n) => `<td class="Txt_R">${n === '1' ? '4.5' : n === '2' ? '2.1' : '---.-'}</td>`)
+    .replace(/<td class="Popular Popular_Ninki Txt_C"><span>[^<]*<\/span><\/td>/g, '<td class="Txt_C"></td>')
+    .replace(/<td class="Waku\d[^"]*"><span>\d+<\/span><\/td>/g, '<td class="Waku"></td>')
+    .replace(/<td class="Umaban\d[^"]*">\d+<\/td>/g, '<td class="Umaban"></td>');
+  const r = parseShutuba(html, '202609050611');
+  assert.equal(r.oddsKind, 'yoso');
+  assert.deepEqual(r.entries.map((e) => [e.name, e.odds, e.ninki, e.umaban]).slice(0, 2), [['サンプルアロー', 4.5, 2, null], ['テストブレイブ', 2.1, 1, null]]);
+});
