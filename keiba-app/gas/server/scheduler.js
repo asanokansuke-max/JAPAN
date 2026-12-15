@@ -105,7 +105,7 @@ export function runAi(id) {
     if (!lite) return false;
     lite.aiTriedAt = nowIso();
     const file = readRaceFile(core, id);
-    const ai = aiPredict(file?.entries);
+    const ai = aiPredict(file?.entries, { ...lite, ...file });
     if (!ai) return false;
     if (!core.users.ai) core.users.ai = { ...AI_USER, createdAt: nowIso() };
     const key = `${id}:ai`;

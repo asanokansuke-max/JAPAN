@@ -141,7 +141,7 @@ test('最近の的中: 3日以内の払戻があった予想を新しい順に',
 
 test('穴馬・称号・得意苦手・AI予想・リアクション', async () => {
   const { ranking, titlesFor, analyzeUser } = await import('../src/stats.js');
-  const { aiPredict } = await import('../src/ai.js');
+  const { aiPredict, formScore, raceCond } = await import('../src/ai.js');
   const { toggleReaction, reactionView } = await import('../src/social.js');
   const order = [{ rank: 1, umaban: 7, ninki: 8 }, { rank: 2, umaban: 1, ninki: 1 }, { rank: 3, umaban: 2, ninki: 2 }];
   const result = { confirmed: true, order, payouts: { tansho: [{ combo: [7], pay: 2500 }] } };
@@ -174,6 +174,17 @@ test('穴馬・称号・得意苦手・AI予想・リアクション', async () 
   assert.equal(Object.values(p.marks).filter((m) => m === '◎').length, 1);
   assert.ok(p.tickets.every((x) => x.points > 0));
   assert.equal(aiPredict(entries.map((e) => ({ ...e, odds: null }))), null);
+  // 条件重視: 同じオッズの2頭で、芝2000の好走馬とダ1200の好走馬 → 芝2000では前者、ダ1200では後者が上
+  const run = (course, rank) => ({ course, rank, headcount: 16 });
+  const two = entries.map((e) => (e.umaban === 3 ? { ...e, odds: 6, past: [run('芝2000', 1), run('芝1800', 2), run('ダ1200', 14)] }
+    : e.umaban === 4 ? { ...e, odds: 6, past: [run('ダ1200', 1), run('ダ1150', 2), run('芝2000', 14)] } : e));
+  const turf = aiPredict(two, { course: '芝2000m' });
+  const dirt = aiPredict(two, { surface: 'ダート', distance: 1200 });
+  const MK = ['◎', '○', '▲', '△', '☆'];
+  const rankOf = (r, u) => { const m = r.marks[u]; return m ? MK.indexOf(m) : 9; };
+  assert.ok(rankOf(turf, 3) < rankOf(turf, 4), JSON.stringify(turf.marks));
+  assert.ok(rankOf(dirt, 4) < rankOf(dirt, 3), JSON.stringify(dirt.marks));
+  assert.equal(formScore([run('ダ1200', 1)], raceCond({ course: '芝2400m' })) < formScore([run('芝2400', 1)], raceCond({ course: '芝2400m' })), true);
 
   const obj = {};
   toggleReaction(obj, '🔥', 'u1');

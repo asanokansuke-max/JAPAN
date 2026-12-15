@@ -153,7 +153,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       db.predictions[`${race.id}:${u.id}`] = { raceId: race.id, userId: u.id, marks, tickets, comment: rnd() < 0.5 ? pick(COMMENTS) : '', updatedAt: nowIso };
     }
     // AI予想（オッズが出ているレース）と、リアクション
-    const ai = race.drawFixed ? aiPredict(race.entries) : null;
+    const ai = race.drawFixed ? aiPredict(race.entries, race) : null;
     if (ai) {
       db.users.ai ||= { ...AI_USER, createdAt: nowIso };
       db.predictions[`${race.id}:ai`] = { raceId: race.id, userId: 'ai', ...ai, updatedAt: nowIso };
