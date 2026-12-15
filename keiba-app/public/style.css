@@ -1119,3 +1119,36 @@ a.me-big { color: #3b2f00; }
 .dlg-box.sheet { max-height: 80vh; display: flex; flex-direction: column; text-align: left; }
 .dlg-box.sheet h2 { margin: 0 0 10px; font-size: 17px; }
 .sheet-body { overflow: auto; font-size: 14px; line-height: 1.7; }
+
+/* ---------- カードの中身の位置を、文字数で動かさない ---------- */
+/* 重賞カード: 名前は1行に収まるよう文字の大きさを自動で縮める。下の行は1行固定で、ボタンは常に下端 */
+.feature { container-type: inline-size; }
+.f-top { flex-wrap: nowrap; }
+.f-grade { flex: none; }
+.f-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap;
+  font-size: min(24px, calc(100cqw / var(--len, 8))); line-height: 1.25; }
+.g-G1 .f-name { font-size: min(40px, calc(100cqw / var(--len, 8))); }
+.f-foot { flex-wrap: nowrap; min-width: 0; }
+.f-foot > span { flex: none; white-space: nowrap; }
+.f-foot > .one { flex: 0 1 auto; }
+.f-cta { flex-wrap: nowrap; margin-top: auto; padding-top: 4px; }
+.f-cta > .one { flex: 1; }
+.f-btn { flex: none; white-space: nowrap; }
+/* 右端の欄は幅を固定 */
+.ahead-card { grid-template-columns: 58px minmax(0, 1fr) 52px; }
+.ah-side { justify-self: center; }
+.mh-row { grid-template-columns: 52px minmax(0, 1fr) 88px; }
+.mh-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem { grid-template-columns: 46px minmax(0, 1fr) 78px; }
+.mem-main b { min-width: 0; white-space: nowrap; overflow: hidden; }
+.mem-main small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rk-list li { grid-template-columns: 22px 40px minmax(0, 1fr) 92px; }
+.rk-top .who-link { min-width: 0; flex: 0 1 auto; }
+.pred-money { width: 80px; }
+.v-mine { min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
+.mem-main b > .badge, .mem-main b > .you { flex: none; }
+.you, .badge { flex: none; white-space: nowrap; }
+/* 名前の行の高さは、文字が縮んでも変えない */
+.f-name { height: 30px; display: flex; align-items: center; }
+.g-G1 .f-name { height: 50px; }
+.help-tip a b, .help-tip a small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

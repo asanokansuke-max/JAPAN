@@ -459,15 +459,22 @@ function renderDateBar(dates, date, today) {
   </nav>`;
 }
 
+// 1行に収める見出しの文字幅（全角=1・半角=0.55）。CSS で文字の大きさを決めるのに使う
+function fitLen(text) {
+  let n = 0;
+  for (const ch of String(text || '')) n += /[\x20-\x7e｡-ﾟ]/.test(ch) ? 0.55 : 1;
+  return Math.max(4, Math.round(n * 10) / 10);
+}
+
 function featureCard(r) {
   const foot = r.hasResult
-    ? `<span>1着 <b>${esc(r.winner || '')}</b></span>${r.topPay ? `<span class="f-pay">3連単 ${payHtml(r.topPay)}</span>` : ''}`
-    : `<span class="f-count">${r.postAt ? countdown(r.postAt) : ''}</span>${r.favorite ? `<span>1番人気 <b>${esc(r.favorite)}</b></span>` : ''}`;
+    ? `<span class="one">1着 <b>${esc(r.winner || '')}</b></span>${r.topPay ? `<span class="f-pay">3連単 ${payHtml(r.topPay)}</span>` : ''}`
+    : `<span class="f-count">${r.postAt ? countdown(r.postAt) : ''}</span>${r.favorite ? `<span class="one">1番人気 <b>${esc(r.favorite)}</b></span>` : ''}`;
   return `<a class="feature g-${esc(r.grade)}" href="#/r/${r.id}">
     <div class="f-top"><span class="f-grade">${esc(r.grade)}</span><span class="one">${esc(r.venue)}${r.raceNo}R　${esc(r.startTime || '')}発走　${esc(r.course || '')}</span></div>
-    <div class="f-name">${esc(r.name)}</div>
+    <div class="f-name" style="--len:${fitLen(r.name)}"><span class="one">${esc(r.name)}</span></div>
     <div class="f-foot">${foot}</div>
-    <div class="f-cta"><span>${r.predictionCount ? `${r.predictionCount}人が予想中` : 'まだ誰も予想していません'}</span>
+    <div class="f-cta"><span class="one">${r.predictionCount ? `${r.predictionCount}人が予想中` : 'まだ誰も予想していません'}</span>
       <span class="f-btn">${r.hasResult ? '結果を見る' : r.mine ? '予想を見直す' : '予想する'} →</span></div>
   </a>`;
 }
@@ -1521,7 +1528,7 @@ async function renderMembers() {
     <div class="mem-grid">${d.members.map((m) => `<a class="card mem ${m.id === state.me.id ? 'me' : ''}" href="#/u/${m.id}">
       <span class="mem-av" style="background:${avatarColor(m)}">${esc(m.name.slice(0, 1))}</span>
       <span class="mem-main">
-        <b class="one">${esc(m.name)}${m.isAdmin ? '<span class="badge">管理者</span>' : ''}${m.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
+        <b><span class="one">${esc(m.name)}</span>${m.isAdmin ? '<span class="badge">管理者</span>' : ''}${m.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
         <small class="one">${m.bio ? esc(m.bio) : `予想 ${m.predictions}件`}</small>
       </span>
       <span class="mem-val">${m.races ? `<b class="${m.profit > 0 ? 'plus' : m.profit < 0 ? 'minus' : ''}">${shortYen(m.profit)}</b><small>回収 ${pct(m.recovery)}</small>` : '<small>成績なし</small>'}</span>
