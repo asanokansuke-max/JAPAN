@@ -24,7 +24,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       const waku = n <= 8 ? i : Math.min(8, Math.ceil((i * 8) / n));
       entries.push({
         waku, umaban: i, name, sexAge: `${pick(['牡', '牡', '牝', 'セ'])}${2 + Math.floor(rnd() * 4)}`,
-        weight: pick([54, 55, 56, 57, 58]), jockey: pick(JOCKEYS), trainer: pick(TRAINERS),
+        weight: pick([54, 55, 56, 57, 58]), jockey: pick(JOCKEYS), jockeyId: String(1000 + Math.floor(rnd() * 9000)).padStart(5, '0'), trainer: pick(TRAINERS),
         bodyWeight: `${440 + Math.floor(rnd() * 70)}(${pick(['+2', '-4', '0', '+6', '-2'])})`,
         strength: rnd(),
       });

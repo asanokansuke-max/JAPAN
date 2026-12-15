@@ -1062,3 +1062,15 @@ a.me-big { color: #3b2f00; }
 .vid-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; position: relative; z-index: 1; }
 .vid-links .yt { background: rgba(255, 255, 255, .92); color: #d6002a; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .pr-links .yt { margin-left: 2px; }
+
+/* 騎手 */
+.jk { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 10px 12px; margin-bottom: 8px; border-radius: 14px; background: var(--soft); }
+.jk-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 12px; background: var(--card); color: var(--green); }
+.jk-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.jk-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jk-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.jk-name b { font-size: 15px; }
+.jk-main small { font-size: 12px; color: var(--muted); }
+.jk-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-chg { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #fff1bf; color: #7a4b00; font-size: 11px; font-weight: 800; }
+.tag-chg.sm { padding: 0 4px; margin-left: 3px; font-size: 10px; vertical-align: 1px; }

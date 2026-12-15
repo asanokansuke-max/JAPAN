@@ -605,6 +605,30 @@ function videoLinks(race, started) {
   return links.length ? `<div class="vid-links">${links.join('')}</div>` : '';
 }
 
+// 騎手: 減量の印（▲△☆◇★）や空白を除いて同じ人か比べる
+const jockeyKey = (s) => String(s || '').replace(/[▲△☆◇★\s　]/g, '');
+const sameJockey = (a, b) => { const x = jockeyKey(a); const y = jockeyKey(b); return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x)); };
+const jockeyChanged = (e) => !!(e.jockey && e.past?.[0]?.jockey && !sameJockey(e.jockey, e.past[0].jockey));
+
+function jockeyPanel(e) {
+  if (!e.jockey) return '';
+  const rides = (e.past || []).filter((p) => sameJockey(p.jockey, e.jockey));
+  const wins = rides.filter((p) => p.rank === 1).length;
+  const top3 = rides.filter((p) => p.rank && p.rank <= 3).length;
+  const record = e.past?.length
+    ? (rides.length ? `この馬では近${e.past.length}走中 ${rides.length}回騎乗（${wins}勝・3着内${top3}回）` : `この馬には近${e.past.length}走で初騎乗`)
+    : '';
+  const changed = jockeyChanged(e);
+  return `<div class="jk">
+    <span class="jk-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M5 21c.5-4.2 3.3-7 7-7s6.5 2.8 7 7"/><path d="M8.5 5.6C9.3 3.9 10.6 3 12 3s2.7.9 3.5 2.6"/></svg></span>
+    <div class="jk-main">
+      <div class="jk-name"><b>${esc(e.jockey)}</b>${changed ? `<span class="tag-chg">乗り替わり</span><small>前走 ${esc(e.past[0].jockey)}</small>` : ''}</div>
+      ${record ? `<small>${record}</small>` : ''}
+    </div>
+    <div class="jk-links">${e.jockeyId ? ext(`https://db.netkeiba.com/jockey/${encodeURIComponent(e.jockeyId)}/`, '騎手の成績') : ''}${ytLink(`${jockeyKey(e.jockey)} 騎手`, '騎手の映像')}</div>
+  </div>`;
+}
+
 function horseLinks(e) {
   return `<div class="pr-links">${e.horseId
     ? `${ext(NK.horse(e.horseId), '全成績・プロフィール')}${ext(NK.pedigree(e.horseId), '血統')}`
@@ -612,8 +636,8 @@ function horseLinks(e) {
 }
 
 function pastPanel(past, e) {
-  if (!past?.length) return `<div class="hr-past"><p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p>${horseLinks(e)}</div>`;
-  return `<div class="hr-past">${past.map((p, i) => `
+  if (!past?.length) return `<div class="hr-past">${jockeyPanel(e)}<p class="muted small">近走のデータがありません（初出走、またはまだ取得していません）。</p>${horseLinks(e)}</div>`;
+  return `<div class="hr-past">${jockeyPanel(e)}${past.map((p, i) => `
     <div class="pr">
       <span class="pr-rank ${rankClass(p)}"><b>${esc(p.rankText || '-')}</b>${p.rank ? '<small>着</small>' : ''}</span>
       <div class="pr-body">
@@ -694,7 +718,7 @@ function paneCard(data, draft, locked) {
       ${e.umaban != null ? `<div class="hr-num w${e.waku}"><span class="hr-waku">${e.waku ?? ''}枠</span><b>${e.umaban}</b></div>` : '<div class="hr-num w0 tbd"><span class="hr-waku">枠順</span><b>未定</b></div>'}
       <div class="hr-main">
         <div class="hr-name"><span class="one">${esc(e.name)}</span>${e.scratched ? '<span class="tag-x">取消</span>' : ''}</div>
-        <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b><span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
+        <div class="hr-sub one">${esc(e.sexAge)}・${e.weight ?? '-'}kg・<b>${esc(e.jockey)}</b>${jockeyChanged(e) ? '<span class="tag-chg sm" title="前走と騎手が違う">替</span>' : ''}<span class="hide-sm">・${esc(e.trainer)}・${esc(e.bodyWeight || '')}</span></div>
         <div class="hr-foot">${formChips(e.past)}${sm ? `<span class="summary-marks">${sm}</span>` : ''}</div>
       </div>
       ${!fixed && e.odds == null ? '' : `<div class="hr-odds"><b>${e.odds ?? '-'}</b><span class="${pop}">${e.ninki ? `${e.ninki}人気` : '—'}</span><span class="bar"><i style="width:${support(e)}%"></i></span></div>`}

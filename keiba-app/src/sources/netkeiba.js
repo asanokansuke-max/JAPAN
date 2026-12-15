@@ -92,6 +92,9 @@ export function parseRaceList(html, date) {
   return [...races.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+// 騎手のページの ID（https://db.netkeiba.com/jockey/result/recent/01126/ など）
+const jockeyIdOf = (href) => (/\/jockey\/(?:result\/(?:recent\/)?)?(\w{4,6})\b/.exec(href || '') || [])[1] || undefined;
+
 // ---------- 出馬表 ----------
 export function parseShutuba(html, id) {
   const $ = cheerio.load(html);
@@ -122,6 +125,7 @@ export function parseShutuba(html, id) {
       sexAge: clean(barei.text()),
       weight: toNum(clean(barei.next('td').text())),
       jockey: clean($tr.find('td.Jockey').text()),
+      jockeyId: jockeyIdOf($tr.find('td.Jockey a').first().attr('href')),
       trainer: clean($tr.find('td.Trainer').text()).replace(/^(美浦|栗東|地方|海外)\s*/, ''),
       bodyWeight: clean($tr.find('td.Weight').text()),
       odds,
@@ -146,6 +150,7 @@ export function parseShutuba(html, id) {
         sexAge: (/([牡牝セ騸])\s*(\d{1,2})/.exec(text) || []).slice(1).join('') || '',
         weight: null,
         jockey: clean($tr.find('a[href*="/jockey/"]').first().text()),
+        jockeyId: jockeyIdOf($tr.find('a[href*="/jockey/"]').first().attr('href')),
         trainer: clean($tr.find('a[href*="/trainer/"]').first().text()),
         bodyWeight: '', odds: null, ninki: null, scratched: /取消|除外|回避/.test(text),
       });

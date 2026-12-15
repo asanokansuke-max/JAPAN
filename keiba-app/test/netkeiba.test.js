@@ -37,6 +37,8 @@ test('出馬表', () => {
   assert.deepEqual([a.waku, a.umaban, a.name, a.sexAge, a.weight, a.jockey, a.trainer, a.bodyWeight, a.odds, a.ninki],
     [1, 1, 'サンプルアロー', '牡2', 56, 'ルメール', '木村', '480(+4)', 2.8, 1]);
   assert.equal(a.horseId, '2024100001');
+  assert.equal(a.jockeyId, '05339', '騎手のページの ID');
+  assert.equal(b.jockeyId, undefined);
   assert.equal(b.odds, null);
   assert.equal(b.ninki, null);
   assert.equal(c.scratched, true);
