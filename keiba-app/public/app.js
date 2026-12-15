@@ -685,7 +685,7 @@ async function renderRace(id, tab) {
       </span>
     </nav>
     <div class="card race-head hero ${gradeRank(race.grade) <= 3 ? `hero-${esc(race.grade)}` : ''}">
-      <span class="src-links"><a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">netkeiba ↗</a><a class="src-link" href="${esc(jraLink(race, started))}" target="_blank" rel="noopener">JRA ↗</a></span>
+      <span class="src-links"><a class="src-link" href="${esc(race.sourceUrl)}" target="_blank" rel="noopener">netkeiba ↗</a>${(() => { const j = jraLink(race, started); return `<button type="button" class="src-link" data-jra-action="${esc(j.action)}" data-jra-cname="${esc(j.cname)}">JRA ↗</button>`; })()}</span>
       ${race.grade ? `<span class="hero-grade">${esc(race.grade)}</span>` : ''}<h1><small>${esc(race.venue)}${race.raceNo}R</small>${esc(race.name)}</h1>
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
@@ -1385,14 +1385,31 @@ function paneAll(data) {
   });
 }
 
-// JRA 公式のページ。レースごとの URL は作れないので、段階に合わせた一覧ページへ
+// JRA 公式のページ。JRA のページは URL では開けず（エラー013）、cname を POST で送って開く。
 //   結果が出たら「レース結果」、枠順確定後は「出馬表」、確定前は「特別レース登録馬」（分かればそのレースの頁）
 function jraLink(race, started) {
   const base = 'https://www.jra.go.jp/JRADB/';
-  if (race.result?.order?.length || started) return `${base}accessS.html?CNAME=pw01sli00/AF`;
-  if (isDrawFixed(race.entries)) return `${base}accessD.html?CNAME=pw01dli00/F3`;
-  return `${base}accessT.html?CNAME=${race.jraCname || 'pw03trl00/29'}`;
+  if (race.result?.order?.length || started) return { action: `${base}accessS.html`, cname: 'pw01sli00/AF' };
+  if (isDrawFixed(race.entries)) return { action: `${base}accessD.html`, cname: 'pw01dli00/F3' };
+  return { action: `${base}accessT.html`, cname: race.jraCname || 'pw03trl00/29' };
 }
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-jra-action]');
+  if (!b) return;
+  const f = document.createElement('form');
+  f.method = 'post';
+  f.action = b.dataset.jraAction;
+  f.target = '_blank';
+  f.acceptCharset = 'Shift_JIS';
+  const i = document.createElement('input');
+  i.type = 'hidden';
+  i.name = 'cname';
+  i.value = b.dataset.jraCname;
+  f.appendChild(i);
+  document.body.appendChild(f);
+  f.submit();
+  f.remove();
+});
 
 // AI予想がまだ無いときの案内
 function aiNote(data) {
