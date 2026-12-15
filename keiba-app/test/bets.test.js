@@ -72,3 +72,30 @@ test('枠順確定前の印は、枠順が決まると馬番に引き継がれ�
   assert.deepEqual(migrateMarks(marks, post), { 7: '◎', 3: '○' }, '出走しない馬の印は消える');
   assert.deepEqual(migrateMarks({ 5: '◎' }, post), { 5: '◎' });
 });
+
+test('メンバーのページ: 他の人の発走前の予想は中身を出さない', async () => {
+  const { memberProfile } = await import('../src/profile.js');
+  const db = {
+    users: { a: { id: 'a', name: 'A' }, b: { id: 'b', name: 'B' } },
+    races: {
+      r1: { id: 'r1', date: '2026-12-13', postAt: '2026-12-13T06:00:00.000Z', name: 'X', venue: '中山', raceNo: 11,
+        result: { confirmed: true, order: [{ rank: 1, umaban: 3, name: 'カチウマ' }], payouts: { tansho: [{ combo: [3], pay: 500 }] } } },
+      r2: { id: 'r2', date: '2026-12-20', postAt: '2026-12-20T06:00:00.000Z', name: 'Y', venue: '中山', raceNo: 11 },
+    },
+    predictions: {
+      'r1:a': { raceId: 'r1', userId: 'a', marks: { 3: '◎' }, tickets: [{ type: 'tansho', mode: 'form', cols: [[3]], amount: 100 }] },
+      'r2:a': { raceId: 'r2', userId: 'a', marks: { 'n:ミライ': '◎' }, tickets: [] },
+    },
+    comments: [],
+  };
+  const now = '2026-12-15T00:00:00.000Z';
+  const other = memberProfile(db, 'a', { viewerId: 'b', now, today: '2026-12-15' });
+  assert.equal(other.history.length, 1);
+  assert.equal(other.pending, 1);
+  assert.equal(other.history[0].honmei.name, 'カチウマ');
+  assert.equal(other.history[0].honmei.rank, 1);
+  assert.equal(other.stats.all.races, 1);
+  const own = memberProfile(db, 'a', { viewerId: 'a', now, today: '2026-12-15' });
+  assert.equal(own.history.length, 2);
+  assert.equal(own.history[0].honmei.name, 'ミライ');
+});

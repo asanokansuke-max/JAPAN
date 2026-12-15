@@ -149,7 +149,7 @@ function prefetch(paths, delay = 400) {
   }, delay);
 }
 
-const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理' };
+const PAGE_TITLE = { home: 'レース', rank: 'ランキング', admin: '管理', me: 'マイページ', members: 'メンバー', member: 'メンバー' };
 
 function setNav(name) {
   const me = state.me;
@@ -159,6 +159,7 @@ function setNav(name) {
   if (me) {
     const initial = (me.name || '?').slice(0, 1);
     document.getElementById('me-big').textContent = initial;
+    document.getElementById('me-big').style.background = avatarColor(me);
     document.getElementById('me-name').textContent = me.name;
     document.getElementById('me-role').textContent = me.isAdmin ? '管理者' : 'メンバー';
   }
@@ -229,6 +230,9 @@ async function route() {
     if (parts[0] === 'r') return await renderRace(parts[1], parts[2]);
     if (parts[0] === 'rank') return await renderRanking(parts[1]);
     if (parts[0] === 'admin') return await renderAdmin();
+    if (parts[0] === 'me') return await renderMember(state.me.id);
+    if (parts[0] === 'u' && parts[1]) return await renderMember(parts[1]);
+    if (parts[0] === 'members') return await renderMembers();
     return await renderHome(parts[0] === 'd' ? parts[1] : null);
   } catch (e) {
     if (e.message && seq === routeSeq) $app.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
@@ -1002,7 +1006,12 @@ function openWizard(entries, draft, onAdd) {
 
 const MARK_POINT = { '◎': 5, '○': 4, '▲': 3, '△': 2, '☆': 1, '✓': 1 };
 const AVATAR_COLORS = ['#ffd23f', '#3fa9f5', '#ff4f8b', '#12b76a', '#9b6bff', '#ff9f1c'];
-const avatarColor = (id = '') => AVATAR_COLORS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+const PROFILE_COLORS = ['#ffd23f', '#3fa9f5', '#ff4f8b', '#12b76a', '#9b6bff', '#ff9f1c', '#00b8d9', '#e8590c', '#495057'];
+// 色: メンバーが選んだ色、無ければ ID から決まる色。引数はメンバー（{ id か userId, color }）か ID
+const avatarColor = (x = '') => {
+  if (x && typeof x === 'object') { if (x.color) return x.color; x = x.id || x.userId || ''; }
+  return AVATAR_COLORS[[...String(x)].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+};
 
 function paneAll(data) {
   const { race } = data;
@@ -1057,8 +1066,8 @@ function paneAll(data) {
     const maxPay = Math.max(0, ...p.tickets.flatMap((t) => (t.hits || []).map((h) => h.pay)));
     return `<article class="card member ${mine ? 'mine' : ''} ${hit ? 'hit' : ''}">
       <header class="m-head">
-        <span class="m-avatar" style="background:${avatarColor(p.user?.id)}">${esc((p.user?.name || '?').slice(0, 1))}</span>
-        <span class="m-who"><b class="one">${esc(p.user?.name)}${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
+        <a class="m-avatar" href="#/u/${p.user?.id}" style="background:${avatarColor(p.user)}" aria-label="${esc(p.user?.name)}さんのページ">${esc((p.user?.name || '?').slice(0, 1))}</a>
+        <span class="m-who"><b class="one"><a class="who-link" href="#/u/${p.user?.id}">${esc(p.user?.name)}</a>${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
         ${hit ? `<span class="stamp ${payTier(maxPay)}">的中</span>` : ''}
         <span class="m-money">${p.settled && p.tickets.length
           ? `<b class="${profit > 0 ? 'plus' : profit < 0 ? 'minus' : ''}">${profit > 0 ? '+' : ''}${yen(profit)}</b><small>払戻 ${yen(p.ret)} / ${yen(p.invest)}</small>`
@@ -1131,7 +1140,7 @@ function paneTalk(data) {
     const m = /^【(.+?)】\s*/.exec(c.text);
     const text = m ? c.text.slice(m[0].length) : c.text;
     html += `<li class="tk ${mine ? 'mine' : ''} ${cont ? 'cont' : ''}">
-      ${mine ? '' : `<span class="tk-av" style="background:${avatarColor(c.userId)}">${cont ? '' : esc((c.user?.name || '?').slice(0, 1))}</span>`}
+      ${mine ? '' : `<a class="tk-av" href="#/u/${c.userId}" style="background:${avatarColor(c.user || c.userId)}" aria-label="${esc(c.user?.name)}さんのページ">${cont ? '' : esc((c.user?.name || '?').slice(0, 1))}</a>`}
       <div class="tk-body">
         ${cont || mine ? '' : `<b class="tk-name">${esc(c.user?.name)}</b>`}
         <div class="tk-row">
@@ -1213,7 +1222,7 @@ async function renderRanking(period = 'all') {
   const sorted = [...rows].sort((a, b) => sortVal(b) - sortVal(a) || b.profit - a.profit);
   const me = state.me.id;
   const rp = (n) => (n == null ? '-' : `${Math.round(n)}%`);
-  const av = (r, cls = '') => `<span class="r-avatar ${cls}" style="background:${avatarColor(r.userId)}">${esc((r.name || '?').slice(0, 1))}</span>`;
+  const av = (r, cls = '') => `<a class="r-avatar ${cls}" href="#/u/${r.userId}" style="background:${avatarColor(r)}" aria-label="${esc(r.name)}さんのページ">${esc((r.name || '?').slice(0, 1))}</a>`;
   const profitHtml = (r) => `<span class="${r.profit > 0 ? 'plus' : r.profit < 0 ? 'minus' : ''}">${r.profit > 0 ? '+' : ''}${yen(r.profit)}</span>`;
 
   // 表彰台（2位・1位・3位の順に並べる）
@@ -1253,7 +1262,7 @@ async function renderRanking(period = 'all') {
         <span class="rk-no">${i + 1}</span>
         ${av(r)}
         <span class="rk-main">
-          <span class="rk-top"><b class="one">${esc(r.name)}</b>${r.userId === me ? '<span class="you">あなた</span>' : ''}</span>
+          <span class="rk-top"><a class="one who-link" href="#/u/${r.userId}"><b>${esc(r.name)}</b></a>${r.userId === me ? '<span class="you">あなた</span>' : ''}</span>
           <span class="rk-bar" title="回収率"><i style="width:${Math.min(100, (r.recovery ?? 0) / 2)}%"></i><s></s></span>
         </span>
         <span class="rk-val"><b>${sortFmt(r)}</b><small>${sortKey === 'profit' ? `回収 ${pct(r.recovery)}` : profitHtml(r)}</small></span>
@@ -1263,6 +1272,179 @@ async function renderRanking(period = 'all') {
     </section>`
     : '<div class="card empty-rank"><b>まだランキングがありません</b><p class="muted">結果が確定したレースの予想がたまると表示されます。</p></div>'}`;
   $app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { state.rankSort = b.dataset.sort; renderRanking(period); }));
+}
+
+// ---------- メンバー・マイページ ----------
+const THEME_KEY = 'keiba-board-theme';
+// 「ダーク・ライト」を選んだら、端末の設定に合わせる CSS（prefers-color-scheme）を常に効く／効かないに切り替える
+function applyTheme(t = (() => { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } })()) {
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; } // 別のサイトの CSS（フォント）は読めない
+    for (const r of rules) {
+      if (!(r instanceof CSSMediaRule)) continue;
+      const orig = r.__kbMedia || (/prefers-color-scheme:\s*dark/.test(r.media.mediaText) ? r.media.mediaText : null);
+      if (!orig) continue;
+      r.__kbMedia = orig;
+      r.media.mediaText = t === 'dark' ? 'all' : t === 'light' ? 'not all' : orig;
+    }
+  }
+}
+applyTheme();
+
+const signedYen = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n || 0).toLocaleString('ja-JP')}円`;
+const shortYen = (n) => {
+  const a = Math.abs(n || 0);
+  const v = a >= 10000 ? `${(a / 10000).toFixed(a >= 100000 ? 0 : 1).replace(/\.0$/, '')}万` : a.toLocaleString('ja-JP');
+  return `${n > 0 ? '+' : n < 0 ? '−' : '±'}${v}`;
+};
+const sinceText = (iso) => { if (!iso) return ''; const d = new Date(iso); return `${d.getFullYear()}年${d.getMonth() + 1}月から参加`; };
+
+// 月ごとの収支（0 を基準に、プラスは上・マイナスは下へ伸ばす。色だけでなく向きと符号つきの数字で区別）
+function monthlyChart(monthly) {
+  const max = Math.max(1, ...monthly.map((m) => Math.abs(m.profit)));
+  const cols = monthly.map((m) => {
+    const h = Math.round((Math.abs(m.profit) / max) * 100);
+    const cls = m.profit > 0 ? 'up' : m.profit < 0 ? 'down' : 'zero';
+    const label = `${Number(m.month.slice(5))}月 ${m.races ? `${signedYen(m.profit)}（${m.races}R・購入 ${yen(m.invest)}・払戻 ${yen(m.ret)}）` : '予想なし'}`;
+    return `<div class="mc-col ${cls}" tabindex="0" title="${esc(label)}" aria-label="${esc(label)}">
+      <div class="mc-half up">${m.profit > 0 ? `<i style="height:${h}%"></i>` : ''}</div>
+      <div class="mc-half down">${m.profit < 0 ? `<i style="height:${h}%"></i>` : ''}</div>
+      <b>${m.races ? shortYen(m.profit) : '—'}</b><small>${Number(m.month.slice(5))}月</small>
+    </div>`;
+  }).join('');
+  return `<div class="mchart" role="img" aria-label="月ごとの収支">${cols}</div>`;
+}
+
+async function renderMember(id) {
+  const own = id === state.me.id;
+  setNav(own ? 'me' : 'member');
+  const seq = routeSeq;
+  const d = await load(`/api/users/${id}`);
+  if (seq !== routeSeq) return;
+  const u = d.user;
+  document.getElementById('page-title').textContent = own ? 'マイページ' : `${u.name}さん`;
+  const period = state.mpPeriod || 'all';
+  const st = d.stats[period];
+  const color = avatarColor(u);
+  const tiles = [
+    ['収支', `<span class="${st.profit > 0 ? 'plus' : st.profit < 0 ? 'minus' : ''}">${st.races ? signedYen(st.profit) : '—'}</span>`, st.races ? `購入 ${yen(st.invest)}・払戻 ${yen(st.ret)}` : '結果が出た予想はまだありません', 'wide'],
+    ['回収率', pct(st.recovery), '払戻 ÷ 購入'],
+    ['的中率', pct(st.hitRate), st.ticketRaces ? `${st.hitRaces}/${st.ticketRaces}レース` : ''],
+    ['◎の勝率', pct(st.honmeiWinRate), st.honmei ? `${st.honmeiWin}/${st.honmei}回` : ''],
+    ['◎の複勝率', pct(st.honmeiTop3Rate), st.honmei ? `${st.honmeiTop3}/${st.honmei}回` : ''],
+    ['予想したレース', `${st.races}<em>R</em>`, '結果確定分'],
+    ['最高払戻', st.bestPay ? yen(st.bestPay) : '—', st.bestRace ? `${st.bestRace.venue}${st.bestRace.raceNo}R ${st.bestRace.name}` : '', st.bestRace ? `#/r/${st.bestRace.id}/all` : ''],
+  ];
+  const hist = d.history.map((h) => {
+    const r = h.race;
+    const x = new Date(`${r.date}T12:00:00+09:00`);
+    const side = h.settled
+      ? (h.tickets ? `<b class="${h.ret - h.invest > 0 ? 'plus' : h.ret - h.invest < 0 ? 'minus' : ''}">${signedYen(h.ret - h.invest)}</b><small>${yen(h.invest)}→${yen(h.ret)}</small>` : '<small>印のみ</small>')
+      : `<small>${h.started ? '結果待ち' : '発走前'}</small>${h.tickets ? `<small>${yen(h.invest)}</small>` : ''}`;
+    const hon = h.honmei ? `<span class="mh-hon">◎ ${esc(h.honmei.name || `${h.honmei.umaban}番`)}${h.honmei.rank ? `<i class="r${Math.min(h.honmei.rank, 4)}">${h.honmei.rank}着</i>` : ''}</span>` : '<span class="mh-hon muted">◎なし</span>';
+    return `<a class="mh-row" href="#/r/${r.id}/all">
+      <span class="mh-date"><b>${x.getMonth() + 1}/${x.getDate()}</b><small>${esc(r.venue || '')}${r.raceNo}R</small></span>
+      <span class="mh-main"><span class="mh-name one">${grade(r.grade)}${esc(r.name || '')}</span>${hon}</span>
+      <span class="mh-side">${h.hit ? '<span class="stamp sm">的中</span>' : ''}${side}</span>
+    </a>`;
+  }).join('');
+
+  $app.innerHTML = `
+    ${own ? '' : '<a class="back-pill" href="#/members">‹ メンバー</a>'}
+    <section class="card mp-head" style="--mc:${color}">
+      <span class="mp-avatar" style="background:${color}">${esc(u.name.slice(0, 1))}</span>
+      <div class="mp-id">
+        <h1><span class="one">${esc(u.name)}</span>${u.isAdmin ? '<span class="badge">管理者</span>' : ''}${own ? '<span class="you">あなた</span>' : ''}</h1>
+        <p class="mp-bio">${u.bio ? esc(u.bio) : own ? '<span class="muted">下の「設定」でひとことを書けます</span>' : ''}</p>
+        <small>${[sinceText(u.since), `予想 ${d.historyTotal + d.pending}件`, `コメント ${d.comments}件`].filter(Boolean).join('・')}</small>
+      </div>
+    </section>
+    <div class="seg mp-seg">${[['all', '全期間'], ['year', '今年'], ['month', '今月']].map(([k, l]) => `<button class="${k === period ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div>
+    <div class="mp-tiles">${tiles.map(([k, v, sub, extra]) => {
+      const tag = extra && extra.startsWith('#') ? 'a' : 'div';
+      return `<${tag} class="mp-tile ${extra === 'wide' ? 'wide' : ''}" ${tag === 'a' ? `href="${extra}"` : ''}><small>${k}</small><b>${v}</b>${sub ? `<span class="one">${esc(sub).replace(/&lt;\/?em&gt;/g, '')}</span>` : ''}</${tag}>`;
+    }).join('')}</div>
+    <section class="card"><h2>月ごとの収支</h2>${monthlyChart(d.monthly)}
+      <p class="hint">結果が確定したレースの買い目の収支です。棒にふれると購入額・払戻額が出ます。</p></section>
+    <section class="card"><h2>予想の履歴</h2>
+      ${hist ? `<div class="mh-list">${hist}</div>` : '<p class="muted">まだ予想がありません。</p>'}
+      ${d.pending ? `<p class="hint">ほかに発走前の予想が ${d.pending}件あります（発走すると見られます）。</p>` : ''}
+    </section>
+    ${own ? `<section class="card mp-settings"><h2>設定</h2>
+      <form id="f-profile">
+        <label class="field"><span>名前（ログインにも使います）</span><input name="name" maxlength="20" value="${esc(u.name)}" required></label>
+        <label class="field"><span>ひとこと</span><input name="bio" maxlength="60" value="${esc(u.bio || '')}" placeholder="例: 穴党です。ダートが好き"></label>
+        <div class="field"><span>アイコンの色</span><div class="swatches">${PROFILE_COLORS.map((c) => `<button type="button" class="sw ${c === (u.color || '') ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="色 ${c}"></button>`).join('')}<button type="button" class="sw auto ${u.color ? '' : 'on'}" data-color="" aria-label="おまかせ">自動</button></div></div>
+        <button class="btn primary">プロフィールを保存</button>
+      </form>
+      <div class="mp-sep"></div>
+      <form id="f-pin">
+        <h3>暗証番号の変更</h3>
+        <div class="row2"><label class="field"><span>今の暗証番号</span><input name="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" required></label>
+        <label class="field"><span>新しい暗証番号（4〜8桁）</span><input name="newPin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" required></label></div>
+        <button class="btn">暗証番号を変える</button>
+      </form>
+      <div class="mp-sep"></div>
+      <h3>画面の色（この端末だけ）</h3>
+      <div class="seg" id="theme-seg">${[['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']].map(([k, l]) => `<button class="${k === (localStorage.getItem(THEME_KEY) || 'auto') ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div>
+      <div class="mp-sep"></div>
+      <button class="btn" id="mp-logout">ログアウト</button>
+    </section>` : ''}`;
+
+  $app.querySelectorAll('[data-period]').forEach((b) => { b.onclick = () => { state.mpPeriod = b.dataset.period; renderMember(id); }; });
+  if (!own) return;
+  const fp = document.getElementById('f-profile');
+  let color2 = u.color || '';
+  fp.querySelectorAll('[data-color]').forEach((b) => {
+    b.onclick = () => { color2 = b.dataset.color; fp.querySelectorAll('[data-color]').forEach((x) => x.classList.toggle('on', x === b)); };
+  });
+  fp.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await withBusy(fp.querySelector('.btn.primary'), () => withPopup('保存しています…', () => api('/api/me', { method: 'PUT', body: { name: fp.name.value, bio: fp.bio.value, color: color2 } }), 'プロフィールを保存しました'));
+      const renamed = r.user.name !== state.me.name;
+      state.me = { ...state.me, ...r.user };
+      state.info.user = state.me;
+      cache.clear();
+      if (renamed) toast(`次からは「${r.user.name}」でログインしてください`);
+      if (seq === routeSeq) renderMember(id);
+    } catch (e) { toast(e.message); }
+  };
+  const fpin = document.getElementById('f-pin');
+  fpin.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await withBusy(fpin.querySelector('.btn'), () => withPopup('変更しています…', () => api('/api/me', { method: 'PUT', body: { pin: fpin.pin.value, newPin: fpin.newPin.value } }), '暗証番号を変えました'));
+      fpin.reset();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll('#theme-seg [data-theme]').forEach((b) => {
+    b.onclick = () => {
+      try { localStorage.setItem(THEME_KEY, b.dataset.theme); } catch { /* 保存できなくても今は変える */ }
+      applyTheme(b.dataset.theme);
+      document.querySelectorAll('#theme-seg [data-theme]').forEach((x) => x.classList.toggle('on', x === b));
+    };
+  });
+  document.getElementById('mp-logout').onclick = () => document.getElementById('logout').click();
+}
+
+async function renderMembers() {
+  setNav('members');
+  const seq = routeSeq;
+  const d = await load('/api/members');
+  if (seq !== routeSeq) return;
+  $app.innerHTML = `
+    <div class="mem-grid">${d.members.map((m) => `<a class="card mem ${m.id === state.me.id ? 'me' : ''}" href="#/u/${m.id}">
+      <span class="mem-av" style="background:${avatarColor(m)}">${esc(m.name.slice(0, 1))}</span>
+      <span class="mem-main">
+        <b class="one">${esc(m.name)}${m.isAdmin ? '<span class="badge">管理者</span>' : ''}${m.id === state.me.id ? '<span class="you">あなた</span>' : ''}</b>
+        <small class="one">${m.bio ? esc(m.bio) : `予想 ${m.predictions}件`}</small>
+      </span>
+      <span class="mem-val">${m.races ? `<b class="${m.profit > 0 ? 'plus' : m.profit < 0 ? 'minus' : ''}">${shortYen(m.profit)}</b><small>回収 ${pct(m.recovery)}</small>` : '<small>成績なし</small>'}</span>
+    </a>`).join('')}</div>
+    <p class="hint">名前をタップすると、その人の収支・予想の履歴が見られます。</p>`;
 }
 
 // ---------- 管理 ----------

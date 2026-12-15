@@ -20,7 +20,7 @@ export function ranking(db, period = 'all') {
   const rows = new Map();
   for (const u of Object.values(db.users)) {
     rows.set(u.id, {
-      userId: u.id, name: u.name, races: 0, invest: 0, ret: 0, hitRaces: 0, ticketRaces: 0,
+      userId: u.id, name: u.name, color: u.color || null, races: 0, invest: 0, ret: 0, hitRaces: 0, ticketRaces: 0,
       honmei: 0, honmeiWin: 0, honmeiTop3: 0, bestPay: 0, bestRace: null,
     });
   }

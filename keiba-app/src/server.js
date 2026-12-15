@@ -10,6 +10,7 @@ import * as scheduler from './scheduler.js';
 import { urls } from './sources/netkeiba.js';
 import { todayJst } from './time.js';
 import { summarizeRace, summarizeDates, buildHome } from './summary.js';
+import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from './profile.js';
 
 load();
 const SECRET = secret();
@@ -42,7 +43,7 @@ const auth = (req, res, next) => {
   next();
 };
 const adminOnly = (req, res, next) => (req.user?.isAdmin ? next() : res.status(403).json({ error: '管理者だけが使えます' }));
-const publicUser = (u) => u && { id: u.id, name: u.name, isAdmin: !!u.isAdmin };
+const publicUser = (u) => publicProfileUser(u);
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(400).json({ error: e.message }));
 
 const loginTries = new Map();
@@ -215,6 +216,29 @@ app.get('/api/ranking', auth, (req, res) => {
   const period = String(req.query.period || 'all');
   res.json({ period, rows: ranking(getDb(), period) });
 });
+
+// ---------- メンバー・マイページ ----------
+app.get('/api/members', auth, (req, res) => res.json({ members: memberList(getDb()) }));
+
+app.get('/api/users/:id', auth, (req, res) => {
+  const prof = memberProfile(getDb(), req.params.id, { viewerId: req.user.id, today: todayJst() });
+  if (!prof) return res.status(404).json({ error: 'メンバーが見つかりません' });
+  res.json(prof);
+});
+
+app.put('/api/me', auth, wrap((req, res) => {
+  const db = getDb();
+  const me = db.users[req.user.id];
+  const changes = validateProfileUpdate(req.body || {}, db.users, me);
+  if (req.body?.newPin != null) {
+    if (!/^\d{4,8}$/.test(String(req.body.newPin))) throw new Error('新しい暗証番号は4〜8桁の数字にしてください');
+    if (hashPin(String(req.body.pin || ''), me.salt) !== me.pinHash) throw new Error('今の暗証番号が違います');
+    me.pinHash = hashPin(String(req.body.newPin), me.salt);
+  }
+  Object.assign(me, changes);
+  save();
+  res.json({ user: publicUser(me) });
+}));
 
 // ---------- 管理 ----------
 app.get('/api/admin/status', auth, adminOnly, (req, res) => {

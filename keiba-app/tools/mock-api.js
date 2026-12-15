@@ -4,6 +4,7 @@ import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFix
 import { judgePrediction, ranking } from '../src/stats.js';
 import { makeDemoData } from '../src/demo-data.js';
 import { summarizeRace, summarizeDates, buildHome } from '../src/summary.js';
+import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from '../src/profile.js';
 
 let n = 0;
 const newId = () => `p${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -14,14 +15,14 @@ db.meta = {
   ],
 };
 let me = Object.values(db.users)[0];
-const pub = (u) => u && { id: u.id, name: u.name, isAdmin: !!u.isAdmin };
+const pub = (u) => publicProfileUser(u);
 const started = (r) => r.postAt && Date.now() >= new Date(r.postAt).getTime();
 
 function routeApi(method, path, body) {
   const url = new URL(path, 'http://x');
   const p = url.pathname;
   const err = (status, error) => ({ status, data: { error } });
-  if (p === '/api/me') return { data: { user: pub(me), needPasscode: false, today: todayJst(), marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES } };
+  if (p === '/api/me' && method !== 'PUT') return { data: { user: pub(me), needPasscode: false, today: todayJst(), marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES } };
   if (p === '/api/login') {
     const name = String(body.name || '').trim();
     if (!name || !/^\d{4,8}$/.test(body.pin || '')) return err(400, '名前と4〜8桁の暗証番号を入力してください');
@@ -88,6 +89,21 @@ function routeApi(method, path, body) {
   }
   m = /^\/api\/comments\/(\w+)$/.exec(p);
   if (m) { db.comments = db.comments.filter((c) => c.id !== m[1]); return { data: { ok: true } }; }
+  if (p === '/api/members') return { data: { members: memberList(db) } };
+  m = /^\/api\/users\/(\w+)$/.exec(p);
+  if (m) { const prof = memberProfile(db, m[1], { viewerId: me.id, today: todayJst() }); return prof ? { data: prof } : err(404, 'メンバーが見つかりません'); }
+  if (p === '/api/me' && method === 'PUT') {
+    try {
+      const changes = validateProfileUpdate(body || {}, db.users, me);
+      if (body.newPin != null) {
+        if (!/^\d{4,8}$/.test(String(body.newPin))) return err(400, '新しい暗証番号は4〜8桁の数字にしてください');
+        if (me.pin && me.pin !== String(body.pin || '')) return err(400, '今の暗証番号が違います');
+        me.pin = String(body.newPin);
+      }
+      Object.assign(me, changes);
+    } catch (e) { return err(400, e.message); }
+    return { data: { user: pub(me) } };
+  }
   if (p === '/api/ranking') { const period = url.searchParams.get('period') || 'all'; return { data: { period, rows: ranking(db, period) } }; }
   if (p === '/api/admin/status') return { data: { fetchEnabled: false, log: db.meta.fetchLog, pending: [], users: Object.values(db.users).map(pub) } };
   if (p.startsWith('/api/admin/')) return { data: { ok: true, message: 'プレビューでは取得できません' } };

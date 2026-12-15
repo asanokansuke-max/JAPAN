@@ -8,6 +8,7 @@ import { judgePrediction, ranking } from '../../src/stats.js';
 import { summarizeRace, summarizeDates, buildHome } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
 import { todayJst } from '../../src/time.js';
+import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from '../../src/profile.js';
 
 class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
@@ -37,7 +38,7 @@ function userFromToken(core, token) {
   return core.users[id] || null;
 }
 
-const publicUser = (u) => u && { id: u.id, name: u.name, isAdmin: !!u.isAdmin };
+const publicUser = (u) => publicProfileUser(u);
 const isStarted = (race) => race.postAt && Date.now() >= new Date(race.postAt).getTime();
 
 function loginTries(name, add) {
@@ -198,6 +199,31 @@ on('GET', /^\/api\/ranking$/, {}, ({ core, query }) => {
   const period = String(query.period || 'all');
   return { period, rows: ranking(core, period) };
 });
+
+// ---------- メンバー・マイページ ----------
+on('GET', /^\/api\/members$/, {}, ({ core }) => ({
+  members: memberList(core).map((m) => ({ ...m, isAdmin: m.isAdmin || config.adminNames.includes(m.name) })),
+}));
+
+on('GET', /^\/api\/users\/(\w+)$/, {}, ({ core, params, user }) => {
+  const prof = memberProfile(core, params[0], { viewerId: user.id, today: todayJst() });
+  if (!prof) fail(404, 'メンバーが見つかりません');
+  prof.user.isAdmin = prof.user.isAdmin || config.adminNames.includes(prof.user.name);
+  return prof;
+});
+
+on('PUT', /^\/api\/me$/, {}, ({ user, body }) => withLock((core) => {
+  const me = core.users[user.id];
+  let changes;
+  try { changes = validateProfileUpdate(body, core.users, me); } catch (e) { fail(400, e.message); }
+  if (body.newPin != null) {
+    if (!/^\d{4,8}$/.test(String(body.newPin))) fail(400, '新しい暗証番号は4〜8桁の数字にしてください');
+    if (hashPin(String(body.pin || ''), me.salt) !== me.pinHash) fail(400, '今の暗証番号が違います');
+    me.pinHash = hashPin(String(body.newPin), me.salt);
+  }
+  Object.assign(me, changes);
+  return { user: publicUser({ ...me, isAdmin: me.isAdmin || config.adminNames.includes(me.name) }) };
+}));
 
 // ---------- 管理 ----------
 on('GET', /^\/api\/admin\/status$/, { admin: true }, ({ core }) => ({

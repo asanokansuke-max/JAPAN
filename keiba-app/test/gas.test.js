@@ -303,3 +303,35 @@ test('GAS 版: レース一覧に未掲載の先の開催は、前の開催か�
   core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
   assert.deepEqual(core.meta.probe, {});
 });
+
+test('GAS 版: メンバーのページ・設定の変更', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const a = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data;
+  const b = call('POST', '/api/login', { name: 'はなこ', pin: '5678' }).data;
+  // 自分の設定
+  assert.equal(call('PUT', '/api/me', { name: 'はなこ' }, a.token).status, 400, '使われている名前');
+  assert.equal(call('PUT', '/api/me', { color: '#123456' }, a.token).status, 400, '決まった色だけ');
+  let r = call('PUT', '/api/me', { name: 'たろちゃん', bio: '穴党です', color: '#00b8d9' }, a.token);
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.data.user.name, r.data.user.bio, r.data.user.color], ['たろちゃん', '穴党です', '#00b8d9']);
+  assert.equal(call('PUT', '/api/me', { pin: '0000', newPin: '4321' }, a.token).status, 400, '今の暗証番号が違う');
+  assert.equal(call('PUT', '/api/me', { pin: '1234', newPin: '4321' }, a.token).status, 200);
+  assert.equal(call('POST', '/api/login', { name: 'たろちゃん', pin: '1234' }).status, 401);
+  assert.equal(call('POST', '/api/login', { name: 'たろちゃん', pin: '4321' }).status, 200, '新しい名前と暗証番号でログインできる');
+  // 他の人から見たページ・一覧
+  const prof = call('GET', `/api/users/${a.user.id}`, null, b.token);
+  assert.equal(prof.status, 200);
+  assert.equal(prof.data.user.bio, '穴党です');
+  assert.equal(prof.data.own, false);
+  assert.equal(prof.data.monthly.length, 6);
+  assert.ok('all' in prof.data.stats && 'month' in prof.data.stats);
+  assert.equal(call('GET', `/api/users/${a.user.id}`, null, a.token).data.own, true);
+  assert.equal(call('GET', '/api/users/nobody', null, b.token).status, 404);
+  const mem = call('GET', '/api/members', null, b.token).data.members;
+  assert.deepEqual(mem.map((m) => m.name).sort(), ['たろちゃん', 'はなこ']);
+});
