@@ -1,4 +1,5 @@
 // プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
+import { API_VERSION } from '../src/bets.js';
 import { todayJst } from '../src/time.js';
 import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
 import { judgePrediction, ranking, recentHits, titlesFor } from '../src/stats.js';
@@ -23,7 +24,7 @@ function routeApi(method, path, body) {
   const url = new URL(path, 'http://x');
   const p = url.pathname;
   const err = (status, error) => ({ status, data: { error } });
-  if (p === '/api/me' && method !== 'PUT') return { data: { user: pub(me), needPasscode: false, reveal: 'after-own', today: todayJst(), marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES } };
+  if (p === '/api/me' && method !== 'PUT') return { data: { user: pub(me), needPasscode: false, reveal: 'after-own', apiVersion: API_VERSION, ai: true, today: todayJst(), marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES } };
   if (p === '/api/login') {
     const name = String(body.name || '').trim();
     if (!name || !/^\d{4,8}$/.test(body.pin || '')) return err(400, '名前と4〜8桁の暗証番号を入力してください');

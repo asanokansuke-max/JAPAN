@@ -1,4 +1,5 @@
 // ウェブサーバー（API + 画面の配信）
+import { API_VERSION } from './bets.js';
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -88,6 +89,8 @@ app.get('/api/me', (req, res) => {
     user: publicUser(user),
     needPasscode: !!config.groupPasscode,
     reveal: config.reveal,
+    apiVersion: API_VERSION,
+    ai: false,
     today: todayJst(),
     marks: MARKS, uniqueMarks: UNIQUE_MARKS,
     betTypes: BET_TYPES,

@@ -1,4 +1,4 @@
-import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed, estimatePayout } from '/lib/bets.js';
+import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed, estimatePayout, API_VERSION } from '/lib/bets.js';
 
 const $app = document.getElementById('app');
 const state = { me: null, info: null, venue: null };
@@ -471,6 +471,17 @@ function celebrateHits(hits) {
 }
 
 const HELP_TIP_KEY = 'keiba-board-help-tip';
+// サーバー（GAS）が画面より古いとき（貼り直し・新バージョンのデプロイ忘れ）に出す
+function staleServerCard() {
+  const v = state.info?.apiVersion || 0;
+  if (v >= API_VERSION) return '';
+  return `<div class="card stale-srv"><b>⚠ サーバー（GAS）の更新が必要です</b>
+    <p>画面は新しくなっていますが、GAS 側が古いままです。マイページ・予想オッズ・AI予想・リアクションなどが動きません。</p>
+    <ol><li>Apps Script のエディタで <b>Code.js</b> と <b>index.html</b> を新しいものに貼り替えて保存</li>
+    <li>右上「デプロイ」→「デプロイを管理」→ 鉛筆マーク →「バージョン」を<b>「新バージョン」</b>にして「デプロイ」</li></ol>
+    <small>保存だけでは反映されません（URL はそのまま使えます）。${state.me?.isAdmin ? '' : '管理者の人に伝えてください。'}</small></div>`;
+}
+
 async function renderHome(date) {
   setNav('home');
   const seq = routeSeq;
@@ -486,6 +497,7 @@ async function renderHome(date) {
   const showTip = !localStorage.getItem(HELP_TIP_KEY);
   $app.innerHTML = `
     ${dateBar}
+    ${staleServerCard()}
     ${hitsSection(home.hits)}
     ${showTip ? `<div class="card help-tip"><span class="ht-ic" aria-hidden="true">?</span><a href="#/help"><b>はじめての人へ</b><small>予想のしかた・馬券の種類・用語をまとめました</small></a><button class="ht-x" aria-label="閉じる">×</button></div>` : ''}
     ${races.length ? '' : `<div class="card muted">${fmtDate(date)} のレースはまだ取得されていません。出馬表は通常、開催の2日前（木曜）ごろに出ます。${state.me.isAdmin ? '<br><a href="#/admin">管理画面</a>から手動で取得もできます。' : ''}</div>`}
@@ -1325,11 +1337,23 @@ function paneAll(data) {
     ${data.hiddenCount ? `<div class="locked"><span class="lock-ico" aria-hidden="true"></span><div><b>あと${data.hiddenCount}人の予想は非公開</b><small>自分の予想を保存するか、発走時刻になると見られます。</small></div>
       ${data.started ? '' : '<button class="btn primary small" id="go-card">予想する</button>'}</div>` : ''}
     ${summary}
+    ${aiNote(data)}
     ${cards || '<div class="card muted">まだ見られる予想がありません。</div>'}`;
   pane.querySelector('#go-card')?.addEventListener('click', () => document.querySelector('#tabs [data-tab="card"]').click());
   pane.querySelectorAll('[data-share]').forEach((b) => {
     b.onclick = () => { const p = data.predictions.find((x) => x.key === b.dataset.share); if (p) shareCard(p, race); };
   });
+}
+
+// AI予想がまだ無いときの案内
+function aiNote(data) {
+  const { race } = data;
+  if (!state.info?.ai || data.started || data.predictions.some((p) => p.user?.bot)) return '';
+  if (!isDrawFixed(race.entries) || race.date !== state.info.today) {
+    return '<p class="ai-note"><span class="badge ai">AI</span>AI予想は、枠順が決まったレースの<b>当日・発走30分前ごろ</b>にここへ出ます。</p>';
+  }
+  const at = race.postAt ? new Date(Date.parse(race.postAt) - 30 * 60000).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }) : '';
+  return `<p class="ai-note"><span class="badge ai">AI</span>AI予想は${at ? `<b>${at}ごろ</b>` : '発走30分前ごろ'}にここへ出ます${data.hiddenCount ? '（自分の予想を保存すると見られます）' : ''}。</p>`;
 }
 
 // ---------- 的中・大外れの共有カード（画像） ----------
@@ -1880,7 +1904,8 @@ function renderHelp(want) {
     ${sec('share', 'みんなの予想・コメント', `
       <p>レースの「みんな」タブで、メンバーの印と買い目が見られます。${revealText}</p>
       <p>「コメント」タブはレースごとの掲示板です。自分のコメントは右のゴミ箱アイコンで消せます。</p>
-      <p>名前やアイコンをタップすると、その人のページ（収支・予想の履歴）が開きます。</p>`)}
+      <p>名前やアイコンをタップすると、その人のページ（収支・予想の履歴）が開きます。</p>
+      <p><span class="badge ai">AI</span> <b>AI予想</b>もメンバーの1人として参加します。枠順が決まったレースの当日、<b>発走30分前ごろ</b>に「みんな」タブへ印と買い目を出します（他の人の予想と同じく、自分の予想を保存すると見られます）。オッズと近5走（今回と同じ芝/ダート・近い距離を重視）から機械的に決める参考用です。</p>`)}
     ${sec('rank', 'ランキング・マイページの見方', `
       <dl class="hp-dl">
         <dt>収支</dt><dd>払戻の合計 − 購入額の合計。プラスなら勝ち。</dd>

@@ -1,5 +1,6 @@
 // GAS 版の API（Node 版 src/server.js と同じ道筋・同じ返り値）
 // 画面からは google.script.run.api({ method, path, body, token }) で呼ばれる。
+import { API_VERSION } from '../../src/bets.js';
 import { config } from './config.js';
 import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
@@ -82,6 +83,8 @@ on('GET', /^\/api\/me$/, { auth: false }, ({ user }) => ({
   user: publicUser(user),
   needPasscode: !!config.groupPasscode,
   reveal: config.reveal,
+  apiVersion: API_VERSION,
+  ai: config.aiEnabled,
   today: todayJst(),
   marks: MARKS, uniqueMarks: UNIQUE_MARKS, betTypes: BET_TYPES,
 }));

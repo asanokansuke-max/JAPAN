@@ -1,5 +1,9 @@
 // 馬券の種類・買い目の展開・的中判定
 
+// サーバー（GAS）側の機能の版。サーバーの API を増やしたら 1 つ上げる。
+// 画面側は /api/me の apiVersion がこれより小さければ「GAS の更新が必要」と出す。
+export const API_VERSION = 4;
+
 export const BET_TYPES = {
   tansho:     { label: '単勝',  picks: 1, ordered: true },
   fukusho:    { label: '複勝',  picks: 1, ordered: true },

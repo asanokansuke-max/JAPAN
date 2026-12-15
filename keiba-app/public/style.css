@@ -1269,3 +1269,13 @@ a.me-big { color: #3b2f00; }
 .sort-tabs { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .sort-tabs button { padding-left: 2px !important; padding-right: 2px !important; white-space: nowrap; font-size: 13px; }
 .cs-sub .rank { flex: none; }
+
+/* GAS の更新が必要 */
+.stale-srv { border: 2px solid #f59f00; background: color-mix(in srgb, #f59f00 10%, var(--card, #fff)); }
+.stale-srv > b { display: block; margin-bottom: 4px; }
+.stale-srv p, .stale-srv ol { margin: 4px 0; font-size: 13px; line-height: 1.6; }
+.stale-srv ol { padding-left: 1.3em; }
+.stale-srv small { color: var(--muted, #666); }
+/* AI予想の案内 */
+.ai-note { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; background: color-mix(in srgb, #495057 8%, transparent); }
+.ai-note .badge { flex: none; }
