@@ -45,8 +45,9 @@ export function wetFit(past) {
   return { runs: wet.length, top3, bonus };
 }
 
-const jkKey = (s) => String(s || '').replace(/[▲△☆◇★\s　.．]/g, '');
-const sameJk = (a, b) => { const x = jkKey(a); const y = jkKey(b); return !!x && !!y && (x === y || x.endsWith(y) || y.endsWith(x)); };
+// 出馬表の騎手名は短く切られ（デムー・横山典）、近走の騎手名はフルネーム（M.デムーロ・横山典弘）のことがある
+const jkKey = (s) => String(s || '').replace(/[▲△☆◇★\s　]/g, '').replace(/^[A-Za-zＡ-Ｚａ-ｚ]+[.．・]?(?=[^A-Za-zＡ-Ｚａ-ｚ.．・])/, '').replace(/[.．・]/g, '');
+const sameJk = (a, b) => { const x = jkKey(a); const y = jkKey(b); return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x)); };
 
 // 騎手の調子: 出走馬たちの近走に出てくる、その騎手の着順から（少ないうちは 0.5 に寄せる）
 export function jockeyForm(entries, jockey) {

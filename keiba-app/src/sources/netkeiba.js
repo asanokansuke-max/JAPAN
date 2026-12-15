@@ -94,6 +94,14 @@ export function parseRaceList(html, date) {
   return [...races.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+// 騎手名: 出馬表の文字は3〜4文字に切られる（デムーロ→デムー）ので、リンクの title の方が長ければそちらを使う
+function jockeyName($td) {
+  const text = clean($td.text());
+  const title = clean($td.find('a').first().attr('title') || '');
+  const mark = (/^[▲△☆◇★]/.exec(text) || [''])[0]; // 減量騎手の印は残す
+  return title && title.length > text.replace(/^[▲△☆◇★]/, '').length ? `${mark}${title}` : text;
+}
+
 // 騎手のページの ID（https://db.netkeiba.com/jockey/result/recent/01126/ など）
 const jockeyIdOf = (href) => (/\/jockey\/(?:result\/(?:recent\/)?)?(\w{4,6})\b/.exec(href || '') || [])[1] || undefined;
 
@@ -158,7 +166,7 @@ export function parseShutuba(html, id) {
       horseId: (/\/horse\/(\w+)/.exec(horseHref) || [])[1],
       sexAge: clean(barei.text()),
       weight: toNum(clean(barei.next('td').text())),
-      jockey: clean($tr.find('td.Jockey').text()),
+      jockey: jockeyName($tr.find('td.Jockey')),
       jockeyId: jockeyIdOf($tr.find('td.Jockey a').first().attr('href')),
       trainer: clean($tr.find('td.Trainer').text()).replace(/^(美浦|栗東|地方|海外)\s*/, ''),
       bodyWeight: clean($tr.find('td.Weight').text()),

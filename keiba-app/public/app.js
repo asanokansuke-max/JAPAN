@@ -802,8 +802,9 @@ function videoLinks(race, started) {
 }
 
 // 騎手: 減量の印（▲△☆◇★）や空白を除いて同じ人か比べる
-const jockeyKey = (s) => String(s || '').replace(/[▲△☆◇★\s　]/g, '');
-const sameJockey = (a, b) => { const x = jockeyKey(a); const y = jockeyKey(b); return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x)); };
+// 騎手名をくらべやすく（減量の印・空白・「M.」「Ｃ．」などの頭文字を落とす）。出馬表の名前は短く切られている
+const jockeyKey = (s) => String(s || '').replace(/[▲△☆◇★\s　]/g, '').replace(/^[A-Za-zＡ-Ｚａ-ｚ]+[.．・]?(?=[^A-Za-zＡ-Ｚａ-ｚ.．・])/, '').replace(/[.．・]/g, '');
+const sameJockey = (a, b) => { const x = jockeyKey(a); const y = jockeyKey(b); return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x) || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)))); };
 const jockeyChanged = (e) => !!(e.jockey && e.past?.[0]?.jockey && !sameJockey(e.jockey, e.past[0].jockey));
 
 function jockeyPanel(e) {

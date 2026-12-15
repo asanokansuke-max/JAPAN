@@ -197,6 +197,7 @@ test('穴馬・称号・得意苦手・AI予想・リアクション', async () 
   assert.equal(wetFit(wetTest[2].past).top3, 2);
   const jf = jockeyForm([{ past: [{ jockey: 'ルメール', rank: 1, headcount: 16 }, { jockey: 'Ｃ．ルメール', rank: 2, headcount: 16 }] }], 'ルメール');
   assert.equal(jf.rides, 2);
+  assert.equal(jockeyForm([{ past: [{ jockey: 'M.デムーロ', rank: 1, headcount: 16 }] }], 'デムー').rides, 1);
   assert.ok(jf.score > 0.6);
 
   const obj = {};
