@@ -220,6 +220,74 @@ async function reloadApp() {
 }
 document.getElementById('reload').onclick = reloadApp;
 
+// ---------- ホーム画面に追加 ----------
+//  - GAS の画面（Google のページ）では追加できないので、ログインしたままアプリ版へ移って手順を出す
+//  - アプリ版: Android は「インストール」を直接出す。iPhone は共有ボタンからの手順を出す
+const isStandaloneApp = () => !!(window.navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
+function appUrlWithToken(extra = '') {
+  let token = '';
+  try { token = localStorage.getItem('keiba-board-token') || ''; } catch (e) { /* 読めない端末 */ }
+  const q = [token && `t=${encodeURIComponent(token)}`, extra].filter(Boolean).join('&');
+  return `${state.info?.appUrl || ''}${q ? `?${q}` : ''}`;
+}
+function setupInstallItem() {
+  const el = document.getElementById('install');
+  if (!el) return;
+  const gas = isGasPage();
+  el.hidden = isStandaloneApp() || (gas && !state.info?.appUrl);
+  if (el.hidden) return;
+  if (gas) {
+    el.href = appUrlWithToken('install=1');
+    el.onclick = () => closeMenu();
+  } else {
+    el.removeAttribute('target');
+    el.onclick = (ev) => { ev.preventDefault(); closeMenu(); showInstall(); };
+  }
+}
+async function showInstall() {
+  if (window.KB_INSTALL) {
+    const ev = window.KB_INSTALL;
+    window.KB_INSTALL = null;
+    ev.prompt();
+    try { await ev.userChoice; } catch (e) { /* 閉じられた */ }
+    return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua);
+  const steps = inApp
+    ? `<p>LINE などのアプリの中のブラウザでは追加できません。右下（または右上）のメニューから<b>「Safari で開く」「ブラウザで開く」</b>を選んでから、もう一度このボタンを押してください。</p>`
+    : ios
+      ? `<ol class="inst-steps">
+          <li><span class="inst-ic"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M6 11H5v10h14V11h-1"/></svg></span><span>画面の下（iPad は右上）の<b>共有ボタン</b>を押す</span></li>
+          <li><span class="inst-ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></span><span>下にスクロールして<b>「ホーム画面に追加」</b>を押す</span></li>
+          <li><span class="inst-ic">✓</span><span>右上の<b>「追加」</b>を押すと、ホーム画面にアイコンができます</span></li>
+        </ol>
+        ${/CriOS|FxiOS|EdgiOS/.test(ua) ? '<p class="muted small">Chrome などでは、右上（または右下）の共有ボタンから同じように追加できます。うまくいかなければ Safari で開いてください。</p>' : ''}`
+      : `<ol class="inst-steps">
+          <li><span class="inst-ic">⋮</span><span>右上の<b>メニュー（⋮）</b>を押す</span></li>
+          <li><span class="inst-ic"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/></svg></span><span><b>「ホーム画面に追加」</b>または<b>「アプリをインストール」</b>を押す</span></li>
+        </ol>`;
+  const d = document.createElement('div');
+  d.className = 'dlg';
+  d.innerHTML = `<div class="dlg-back"></div><div class="dlg-box inst-box" role="dialog" aria-modal="true" aria-label="ホーム画面に追加">
+    <b class="inst-title">📱 ホーム画面に追加</b>
+    <p class="muted small">追加すると、アプリのように全画面で開けて、ログインもこの端末に保存されます。</p>
+    ${steps}
+    <div class="dlg-btns"><button class="btn primary" data-v="1">わかった</button></div></div>`;
+  document.body.appendChild(d);
+  const done = () => d.remove();
+  d.querySelector('.dlg-back').onclick = done;
+  d.querySelector('[data-v="1"]').onclick = done;
+  if (ios && !inApp) d.querySelector('.inst-box').classList.add('ios');
+}
+// GAS の画面の「ホーム画面に追加」から来たときは、すぐ手順を出す
+function maybeShowInstallOnArrival() {
+  let flag = null;
+  try { flag = sessionStorage.getItem('keiba-board-install'); sessionStorage.removeItem('keiba-board-install'); } catch (e) { /* 読めない端末 */ }
+  if (flag && !isGasPage() && !isStandaloneApp()) setTimeout(showInstall, 400);
+}
+
 // 画面のいちばん上で下に引っぱって離すと再読み込み（ホーム画面のアプリ・スマホのとき）
 (() => {
   const standalone = window.navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches;
@@ -304,6 +372,8 @@ async function route() {
       // 最初の1回: ログイン確認と同時に、トップのデータも取りに行く（往復を1回減らす）
       if (!parts.length) prefetch(['/api/home'], 0);
       state.info = await api('/api/me');
+      setupInstallItem();
+      maybeShowInstallOnArrival();
       state.me = state.info.user;
     }
     if (parts[0] === 'help') return renderHelp(parts[1]);
@@ -389,9 +459,7 @@ const APP_HINT_KEY = 'keiba-board-app-hint';
 // GAS の画面で開いている人に、ログインが保存されるアプリ版を案内する（ログインしたまま移れる）
 function appVersionCard() {
   if (!isGasPage() || !state.info?.appUrl || localStorage.getItem(APP_HINT_KEY)) return '';
-  let token = '';
-  try { token = localStorage.getItem('keiba-board-token') || ''; } catch (e) { /* 読めない端末 */ }
-  const href = `${state.info.appUrl}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
+  const href = appUrlWithToken('install=1');
   return `<div class="card app-hint"><b>📱 ログインを毎回しなくてよくなります</b>
     <p>アプリ版で開いて「ホーム画面に追加」すると、ログインが保存されます（このボタンならログインしたまま移れます）。</p>
     <div class="ah-btns"><a class="btn primary small" href="${esc(href)}" target="_top">アプリ版を開く</a><button type="button" class="btn small" id="app-hint-x">今は使わない</button></div></div>`;

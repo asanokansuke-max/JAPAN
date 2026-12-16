@@ -5,6 +5,10 @@
   function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* 保存できない端末 */ } }
 
+  // ?install=1 付きで開くと、ホーム画面に追加する手順をすぐ出す（GAS の画面の「ホーム画面に追加」から）
+  if (/[?&]install=1/.test(location.search)) {
+    try { sessionStorage.setItem('keiba-board-install', '1'); } catch (e) { /* 保存できない端末 */ }
+  }
   // ?gas=URL 付きで開くと覚える（仲間に送るリンク用）
   var m = /[?&]gas=([^&#]+)/.exec(location.search);
   if (m) {
@@ -19,6 +23,10 @@
     try { localStorage.setItem('keiba-board-token', decodeURIComponent(t[1])); } catch (e) { /* 保存できない端末 */ }
     history.replaceState(null, '', location.pathname + location.hash);
   }
+
+  if (/[?&]install=1/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+  // Android の Chrome などの「インストール」の合図を取っておく（ボタンから出すため）
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.KB_INSTALL = e; });
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

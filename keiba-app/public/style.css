@@ -1348,3 +1348,12 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .hr.marked .crowd .mk.is-ai { box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px #343a40; }
 .hr-foot.has-crowd .form { gap: 2px; }
 .hr-foot.has-crowd .form i { flex: none; width: 17px; height: 17px; font-size: 10px; border-radius: 4px; }
+
+/* ホーム画面に追加の手順 */
+.inst-box { width: min(380px, 100%); }
+.inst-title { display: block; font-size: 18px; margin-bottom: 4px; }
+.inst-steps { list-style: none; margin: 14px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: st; }
+.inst-steps li { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.5; }
+.inst-ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--soft); color: var(--green-d); font-size: 20px; font-weight: 800; }
+.inst-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
