@@ -57,7 +57,10 @@ test('枠順確定は枠番・馬番の両方が全頭そろった場合だけ',
 });
 
 test('枠番セルのクラス名が Waku の場合も枠番を読む', () => {
-  const html = fx('shutuba.html').replace(/class="Waku\d+/g, 'class="Waku');
+  const html = `<table><tr class="Header"><th>枠</th><th>馬番</th><th>馬名</th></tr>
+    <tr class="HorseList"><td class="Waku">1</td><td class="Umaban">1</td><td class="HorseName"><a>サンプル1</a></td></tr>
+    <tr class="HorseList"><td class="Waku">2</td><td class="Umaban">2</td><td class="HorseName"><a>サンプル2</a></td></tr>
+    <tr class="HorseList"><td class="Waku">3</td><td class="Umaban">3</td><td class="HorseName"><a>サンプル3</a></td></tr></table>`;
   const r = parseShutuba(html, '202609050611');
   assert.deepEqual(r.entries.map((e) => e.waku), [1, 2, 3]);
 });
