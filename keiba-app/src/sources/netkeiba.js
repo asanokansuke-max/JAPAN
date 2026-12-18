@@ -154,8 +154,12 @@ export function parseShutuba(html, id) {
     const $tr = $(tr);
     const tds = $tr.find('td');
     const byClass = (re) => tds.filter((_, td) => re.test($(td).attr('class') || '')).first();
-    const waku = toNum(clean(byClass(/^Waku\d|\bWaku\d/).text()));
-    const umaban = toNum(clean(byClass(/Umaban/).text()));
+    // Waku1 のような番号付きクラスだけでなく、Waku / Waku Txt_C も対象にする。
+    const wakuTd = byClass(/\bWaku\d*\b/);
+    const umabanTd = byClass(/\bUmaban\d*\b/);
+    const wakuClassNo = /\bWaku(\d+)\b/.exec(wakuTd.attr('class') || '');
+    const waku = toNum(clean(wakuTd.text())) ?? (wakuClassNo ? Number(wakuClassNo[1]) : null);
+    const umaban = toNum(clean(umabanTd.text()));
     const name = clean($tr.find('.HorseName a').first().text() || $tr.find('.HorseName').first().text());
     if (!name) return;
     const barei = $tr.find('td.Barei').first();
