@@ -95,8 +95,10 @@ export function queueLookahead() {
 
 export function fetchShutuba(id) {
   const r = parseShutuba(fetchText(urls.shutuba(id)), id);
-  const hasOdds = r.entries?.some((e) => e.odds);
-  applyShutuba(id, r.entries?.length ? { ...r, entrySource: 'netkeiba', ...(hasOdds ? { oddsUpdatedAt: nowIso() } : {}) } : r);
+  // HTTP 200 でも出馬表を解析できなければ失敗扱いにし、成功時刻を進めない。
+  if (!r.entries?.length) throw new Error(`出馬表から出走馬を読み取れませんでした: ${id}`);
+  const hasOdds = r.entries.some((e) => e.odds);
+  applyShutuba(id, { ...r, entrySource: 'netkeiba', ...(hasOdds ? { oddsUpdatedAt: nowIso() } : {}) });
   return !!hasOdds;
 }
 
@@ -242,6 +244,7 @@ function applyShutuba(id, r) {
       }
     }
     const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
+    delete lite.shutubaFailedAt;
     deriveFromEntries(lite, file.entries);
     // 枠順確定前に馬ごとに付けた印を、馬番に付け替える
     if (file.entries?.length) {
@@ -388,7 +391,9 @@ export function planJobs(core, now = Date.now()) {
       // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
       const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       // まだ馬が載っていないレースは1時間おきに確かめる（毎回取りに行かない）
-      if (age(r.entriesUpdatedAt) > (r.hasEntries ? limit : Math.min(limit, HOUR))) jobs.push({ kind: 'shutuba', id: r.id });
+      // 失敗後は30分あけて再試行。entriesUpdatedAt は最後に成功した時刻のまま保持する。
+      if (age(r.entriesUpdatedAt) > (r.hasEntries ? limit : Math.min(limit, HOUR))
+        && age(r.shutubaFailedAt) > 30 * MIN) jobs.push({ kind: 'shutuba', id: r.id });
     }
     if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > (r.pastCount ? 20 : 3) * HOUR) {
       jobs.push({ kind: 'past', id: r.id });
@@ -445,7 +450,7 @@ function markFailed(job, message) {
     const r = core.races[job.id];
     if (job.kind === 'list') core.meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
     if (!r) return;
-    if (job.kind === 'shutuba') r.entriesUpdatedAt = nowIso();
+    if (job.kind === 'shutuba') r.shutubaFailedAt = nowIso();
     if (job.kind === 'odds') r.oddsUpdatedAt = nowIso();
     if (job.kind === 'past') r.pastUpdatedAt = nowIso();
     if (job.kind === 'result') { r.resultTriedAt = nowIso(); r.resultTries = (r.resultTries || 0) + 1; }
@@ -543,7 +548,7 @@ export function probeReport(date) {
     out.push('', ...describePage(`出馬表 ${id}`, url, page));
     if (page.code === 200) {
       const r = parseShutuba(page.text, id);
-      out.push(`→ 読み取れた馬 ${r.entries.length}頭（馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 4).map((e) => e.name).join('、')} / レース名: ${r.name || 'なし'} / オッズあり ${r.entries.filter((e) => e.odds).length}頭${r.oddsKind === 'yoso' ? '（予想オッズ）' : ''}`);
+      out.push(`→ 読み取れた馬 ${r.entries.length}頭（枠番あり ${r.entries.filter((e) => e.waku != null).length} / 馬番あり ${r.entries.filter((e) => e.umaban != null).length}）: ${r.entries.slice(0, 6).map((e) => `${e.waku ?? '-'}枠-${e.umaban ?? '-'}番 ${e.name}`).join('、')} / レース名: ${r.name || 'なし'} / オッズあり ${r.entries.filter((e) => e.odds).length}頭${r.oddsKind === 'yoso' ? '（予想オッズ）' : ''}`);
       // オッズのセルの中身（JS で後から入るなら空のはず）
       const cell = /<td[^>]*(?:Popular|Odds)[^>]*>[\s\S]{0,200}?<\/td>/i.exec(page.text);
       out.push(`オッズのセル: ${cell ? cell[0].replace(/\s+/g, ' ').slice(0, 200) : '見つからない'}`);
@@ -552,7 +557,7 @@ export function probeReport(date) {
     const lite = core.races[id];
     const file = lite ? readRaceFile(core, id) : null;
     const es = file?.entries || [];
-    out.push(`■ アプリの保存: 馬 ${es.length}頭 / 番号あり ${es.filter((e) => (e.umaban ?? e.oddsKey) != null).length}頭 / オッズあり ${es.filter((e) => e.odds).length}頭 / 種類 ${lite?.oddsKind || '-'} / オッズ取得 ${lite?.oddsUpdatedAt ? jstParts(new Date(lite.oddsUpdatedAt)).time : 'まだ'}（${lite?.oddsUpdatedAt?.slice(5, 10) || ''}） / 出馬表取得 ${lite?.entriesUpdatedAt?.slice(5, 16) || 'まだ'}`);
+    out.push(`■ アプリの保存: 馬 ${es.length}頭 / 枠番あり ${es.filter((e) => e.waku != null).length}頭 / 馬番あり ${es.filter((e) => e.umaban != null).length}頭 / オッズあり ${es.filter((e) => e.odds).length}頭 / 種類 ${lite?.oddsKind || '-'} / オッズ取得 ${lite?.oddsUpdatedAt ? jstParts(new Date(lite.oddsUpdatedAt)).time : 'まだ'}（${lite?.oddsUpdatedAt?.slice(5, 10) || ''}） / 出馬表取得 ${lite?.entriesUpdatedAt?.slice(5, 16) || 'まだ'} / 取得失敗 ${lite?.shutubaFailedAt?.slice(5, 16) || 'なし'}`);
     // オッズ API（発売前は予想オッズが返るか）
     for (const action of ['init', 'update']) {
       const ou = urls.odds(id, action);
