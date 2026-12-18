@@ -31,6 +31,7 @@ export async function fetchRaceList(date) {
 
 export async function fetchShutuba(id) {
   const r = await source.shutuba(id);
+  if (!r.entries?.length) throw new Error(`出馬表から出走馬を読み取れませんでした: ${id}`);
   const cur = getDb().races[id] || {};
   // 出馬表ページのオッズは空のことが多いので、取得済みのオッズを消さない
   if (cur.entries && r.entries) {
@@ -42,6 +43,7 @@ export async function fetchShutuba(id) {
   }
   if (r.entries && r.entries.length === 0) delete r.entries;
   const race = upsertRace({ ...r, entriesUpdatedAt: new Date().toISOString() });
+  delete race.shutubaFailedAt;
   race.drawFixed = isDrawFixed(race.entries);
   // 枠順確定前に馬ごとに付けた印を、馬番に付け替える
   if (race.entries?.length) {
@@ -111,7 +113,7 @@ export function planJobs(now = Date.now()) {
     } else if (r.date <= addDays(today, 6) && !r.result?.confirmed) {
       // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
       const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
-      if (!r.entries?.length || age(r.entriesUpdatedAt) > limit) jobs.push({ kind: 'shutuba', id: r.id });
+      if ((!r.entries?.length || age(r.entriesUpdatedAt) > limit) && age(r.shutubaFailedAt) > 30 * MIN) jobs.push({ kind: 'shutuba', id: r.id });
     }
 
     // 近5走は出馬表が出てから（1週間以内のレース）1日1回
@@ -170,7 +172,7 @@ export async function tick() {
           getDb().meta.listFetchedAt[job.date] = new Date(Date.now() - 5 * HOUR).toISOString();
         }
         const race = getDb().races[job.id];
-        if (job.kind === 'shutuba' && race) race.entriesUpdatedAt = new Date().toISOString();
+        if (job.kind === 'shutuba' && race) race.shutubaFailedAt = new Date().toISOString();
         if (job.kind === 'odds' && race) race.oddsUpdatedAt = new Date().toISOString();
         if (job.kind === 'past' && race) race.pastUpdatedAt = new Date().toISOString();
       }
