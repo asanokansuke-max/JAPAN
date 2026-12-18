@@ -53,7 +53,7 @@ export function fetchRaceList(date) {
     if (list.length) addFetchLog(core, 'info', `${date} のレース一覧 ${list.length}件`);
     // 枠順確定前は一覧に載らないことがあるので、前の開催から race_id を推測して11Rから確かめる
     const hasDay = list.length || Object.values(core.races).some((r) => r.date === date);
-    if (!hasDay && date > todayJst()) {
+    if (!hasDay && date >= todayJst()) {
       const ids = guessRaceIds(Object.values(core.races), date, { raceNos: [11] }).filter((id) => !core.races[id]);
       for (const id of ids) core.meta.probe[id] = date;
       if (ids.length) addFetchLog(core, 'info', `${date} はレース一覧に未掲載。出走予定馬を ${ids.length}場分さがします`);
