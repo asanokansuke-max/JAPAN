@@ -787,7 +787,7 @@ async function renderRace(id, tab) {
   const mine = data.predictions.find((p) => p.user.id === state.me.id);
   const draft = {
     marks: { ...(mine?.marks || {}) },
-    tickets: (mine?.tickets || []).map(({ type, mode, cols, amount }) => ({ type, mode, cols, amount })),
+    tickets: (mine?.tickets || []).map(({ type, mode, kind, axis, cols, amount }) => ({ type, mode, ...(kind ? { kind } : {}), ...(axis ? { axis } : {}), cols, amount })),
     comment: mine?.comment || '',
   };
   state.savedOnce = !!mine;
@@ -1041,6 +1041,38 @@ function ticketNames(t, entries) {
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
+// 買い目ぜんたいのまとめ（合計・券種ごと・使っている馬・当たったときの目安）
+function ticketOverview(tickets, entries, { draftTicket = null } = {}) {
+  const list = draftTicket ? [...tickets, draftTicket] : tickets;
+  const live = list.filter((t) => expandTicket(t).length);
+  if (!live.length) return '<p class="ov-empty">まだ買い目がありません</p>';
+  const pts = live.reduce((s, t) => s + expandTicket(t).length, 0);
+  const total = live.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
+  const byType = {};
+  for (const t of live) {
+    const b = (byType[t.type] ||= { n: 0, pts: 0, yen: 0 });
+    b.n++; b.pts += expandTicket(t).length; b.yen += expandTicket(t).length * t.amount;
+  }
+  const horses = {};
+  for (const t of live) {
+    if (BET_TYPES[t.type]?.frame) continue;
+    for (const n of new Set(t.cols.flat())) horses[n] = (horses[n] || 0) + 1;
+  }
+  const est = live.map((t) => estRange(t, entries)).filter(Boolean);
+  const lo = est.length ? Math.min(...est.map((e) => e.hitMin)) : 0;
+  const hi = est.length ? Math.max(...est.map((e) => e.hitMax)) : 0;
+  const order = Object.keys(BET_TYPES);
+  return `<div class="ov">
+    <div class="ov-total"><span>${live.length}件・${pts}点</span><b>${yen(total)}</b></div>
+    <div class="ov-types">${Object.entries(byType).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([k, b]) => `<span class="ov-type"><span class="bt bt-${k}">${BET_TYPES[k].label}</span><span class="num">${b.pts}点 ${yen(b.yen)}</span></span>`).join('')}</div>
+    ${Object.keys(horses).length ? `<div class="ov-horses"><small>使っている馬（数字は入っている買い目の件数）</small><div>${Object.entries(horses).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([n, c]) => {
+      const e = entries.find((x) => x.umaban === Number(n));
+      return `<span class="ov-h"><span class="uma w${e?.waku ?? ''}">${n}</span><span class="ov-hn">${esc(e?.name || '')}</span>${c > 1 ? `<em>×${c}</em>` : ''}</span>`;
+    }).join('')}</div></div>` : ''}
+    ${est.length ? `<div class="ov-est"><span>当たったときの払戻の目安</span><b>約${approxYen(lo)}〜${approxYen(hi)}</b></div>` : ''}
+  </div>`;
+}
+
 const AI_HIDE_KEY = 'keiba-board-hide-ai';
 // 予想の中身をくらべるための文字列（印の順番は関係なし）
 const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount]), String(d.comment || '').trim()]);
@@ -1105,6 +1137,7 @@ function paneCard(data, draft, locked) {
     </div>` : ''}
     <div class="card">
       <h2>🎫 買い目</h2>
+      <div id="ticket-ov"></div>
       <ul class="ticket-list" id="tickets"></ul>
       ${locked ? '' : '<div id="builder"></div>'}
       <label class="field"><span>見解・コメント</span><textarea id="comment" maxlength="1000" ${locked ? 'disabled' : ''} placeholder="狙い、展開予想など">${esc(draft.comment)}</textarea></label>
@@ -1112,7 +1145,7 @@ function paneCard(data, draft, locked) {
     </div>
     ${locked ? '' : `<div class="save-dock ${state.dirty ? "" : "hide"}" id="save-dock">
       <div class="sd-info"><b id="sd-state"></b><small id="sd-sum"></small></div>
-      <button class="btn primary big" id="save">予想を保存</button>
+      <button class="btn primary big" id="save">保存する</button>
     </div>`}`;
 
   // 画面の下の「予想を保存」の帯: 印・買い目・コメントをまとめて保存する
@@ -1122,7 +1155,16 @@ function paneCard(data, draft, locked) {
     const nMarks = Object.keys(draft.marks).length;
     const nPts = draft.tickets.reduce((s, t) => s + expandTicket(t).length, 0);
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
-    st.textContent = state.dirty ? '● 未保存の変更があります' : state.savedOnce ? '✓ 保存済み' : 'まだ保存していません';
+    // どこが未保存かを出す（買い目は追加・修正・削除したときに自動で保存される）
+    let what = '';
+    if (state.dirty) {
+      try {
+        const [m0, t0, c0] = JSON.parse(state.savedSnap || '[]');
+        const [m1, t1, c1] = JSON.parse(draftSnap(draft));
+        what = [JSON.stringify(m0) !== JSON.stringify(m1) && '印', JSON.stringify(t0) !== JSON.stringify(t1) && '買い目', c0 !== c1 && 'コメント'].filter(Boolean).join('・');
+      } catch { /* 表示だけなので無視 */ }
+    }
+    st.textContent = state.dirty ? `● ${what || '変更'}がまだ保存されていません` : state.savedOnce ? '✓ 保存済み' : 'まだ保存していません';
     st.className = state.dirty ? 'dirty' : state.savedOnce ? 'saved' : '';
     document.getElementById('save-dock')?.classList.toggle('hide', !state.dirty);
     document.getElementById('sd-sum').textContent = `印 ${nMarks}頭${nPts ? `・買い目 ${nPts}点 ${yen(total)}` : ''}・コメント${(document.getElementById('comment')?.value || draft.comment).trim() ? 'あり' : 'なし'}`;
@@ -1185,10 +1227,23 @@ function paneCard(data, draft, locked) {
       return `<li><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
         <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, entries))}</div></div>
         <span class="t-side"><span class="num">${pts}点×${t.amount}円</span></span>
-        ${locked ? '' : `<button class="icon-btn" data-del="${i}" aria-label="削除">×</button>`}
-        ${(() => { const e = estRange(t, entries); return e ? `<div class="t-est" title="当たったときの払戻の目安"><span>当たれば</span><b>${e.text}</b></div>` : ''; })()}</li>`;
-    }).join('') : '<li class="empty">まだ買い目がありません。下で券種と馬を選んで追加してください。</li>';
-    ul.querySelectorAll('[data-del]').forEach((x) => { x.onclick = () => { draft.tickets.splice(Number(x.dataset.del), 1); markDirty(); renderTickets(); }; });
+        ${(() => { const e = estRange(t, entries); return e ? `<div class="t-est" title="当たったときの払戻の目安"><span>当たれば</span><b>${e.text}</b></div>` : ''; })()}
+        ${locked ? '' : `<div class="t-acts"><button class="btn small" data-edit="${i}">修正</button><button class="btn small danger-text" data-del="${i}">削除</button></div>`}</li>`;
+    }).join('') : '<li class="empty">まだ買い目がありません。下の「＋ 買い目を追加」から作れます。</li>';
+    const ov = document.getElementById('ticket-ov');
+    if (ov) ov.innerHTML = draft.tickets.length > 1 ? ticketOverview(draft.tickets, entries) : '';
+    ul.querySelectorAll('[data-edit]').forEach((x) => { x.onclick = () => openEditor(Number(x.dataset.edit)); });
+    ul.querySelectorAll('[data-del]').forEach((x) => {
+      x.onclick = async () => {
+        const i = Number(x.dataset.del);
+        const t = draft.tickets[i];
+        if (!t || !(await askConfirm(`${BET_TYPES[t.type].label} ${ticketShort(t)}（${yen(expandTicket(t).length * t.amount)}）を削除しますか？`, '削除する'))) return;
+        draft.tickets.splice(i, 1);
+        markDirty();
+        renderTickets();
+        saveNow('買い目を削除しました');
+      };
+    });
     const total = draft.tickets.reduce((s, t) => s + expandTicket(t).length * t.amount, 0);
     const g = document.getElementById('grand');
     if (g) g.innerHTML = draft.tickets.length ? `買い目の合計 <b>${yen(total)}</b>` : '';
@@ -1201,27 +1256,42 @@ function paneCard(data, draft, locked) {
     if (!el) return;
     el.innerHTML = `<button class="btn accent big add-open" id="open-wizard" ${fixed ? '' : 'disabled'}>＋ 買い目を追加</button>
       ${entries.length && !fixed ? '<p class="muted small center">買い目は枠順が決まってから作れます</p>' : ''}`;
-    el.querySelector('#open-wizard').onclick = () => openWizard(entries, draft, (t) => { draft.tickets.push(t); markDirty(); renderTickets(); toast('買い目に追加しました（下の「予想を保存」で保存されます）'); }, race.oddsKind);
+    el.querySelector('#open-wizard').onclick = () => openEditor(null);
+  }
+  // 買い目の追加・修正。決定したらその場で予想ごと保存する
+  function openEditor(index) {
+    openWizard(entries, draft, (t) => {
+      if (index == null) draft.tickets.push(t); else draft.tickets[index] = t;
+      markDirty();
+      renderTickets();
+      saveNow(index == null ? '買い目を追加して保存しました' : '買い目を修正して保存しました');
+    }, race.oddsKind, index);
   }
 
   renderTickets();
   renderBuilder();
   document.getElementById('comment')?.addEventListener('input', () => markDirty());
+  // 印・買い目・コメントをまとめて保存する（買い目を触ったときは自動で、印・コメントは下の帯のボタンで）
+  async function saveNow(done, btn = null) {
+    draft.comment = document.getElementById('comment')?.value ?? draft.comment;
+    const snap = draftSnap(draft);
+    try {
+      await withBusy(btn, () => withPopup('保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), done));
+      state.savedOnce = true;
+      state.savedSnap = snap;
+      state.dirty = draftSnap(draft) !== state.savedSnap;
+      updateDock();
+      return true;
+    } catch (e) {
+      toast(`保存できませんでした: ${e.message}`);
+      return false;
+    }
+  }
   const save = document.getElementById('save');
   if (save) {
     save.onclick = async () => {
-      draft.comment = document.getElementById('comment').value;
       const seq = routeSeq;
-      try {
-        await withBusy(save, () => withPopup('予想を保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), '予想を保存しました'));
-        state.dirty = false;
-        state.savedOnce = true;
-        state.savedSnap = draftSnap(draft);
-        updateDock();
-        if (seq === routeSeq) nav.go(`#/r/${race.id}/all`);
-      } catch (e) {
-        toast(e.message);
-      }
+      if (await saveNow('予想（印・買い目・コメント）を保存しました', save) && seq === routeSeq) nav.go(`#/r/${race.id}/all`);
     };
   }
 }
@@ -1234,35 +1304,18 @@ const METHODS = {
   formation: { label: 'フォーメーション', hint: '着順ごとに複数選ぶ' },
 };
 
-function openWizard(entries, draft, onAdd, oddsKind) {
-  const w = { step: 0, type: null, method: null, sel: { p0: [], p1: [], p2: [], axis: [], partners: [], box: [] }, amount: 100 };
+function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
+  const w = { step: 0, type: null, method: null, sel: { p0: [], p1: [], p2: [], axis: [], partners: [], box: [] }, amount: 100, cart: false };
+  const editing = editIndex != null ? draft.tickets[editIndex] : null;
+  // ほかの買い目（修正中のものは除く）
+  const others = draft.tickets.filter((_, i) => i !== editIndex);
   const sheet = document.createElement('div');
   sheet.className = 'sheet-back';
-  sheet.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="買い目を追加"></div>';
+  sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${editing ? '買い目を修正' : '買い目を追加'}"></div>`;
   document.body.appendChild(sheet);
   document.body.classList.add('lock');
   const box = sheet.firstElementChild;
   const close = () => { sheet.remove(); document.body.classList.remove('lock'); document.removeEventListener('keydown', onKey); };
-  // 発走後、結果が出るまで1分ごとに見に行き、確定したらその場で「的中」のはんこを押す
-  let poll = null;
-  const post = race.postAt ? Date.parse(race.postAt) : null;
-  if (!settled && post) {
-    poll = setInterval(async () => {
-      if (!d.isConnected) { clearInterval(poll); return; }
-      if (Date.now() < post || document.visibilityState !== 'visible') return;
-      try {
-        const fresh = await api(`/api/races/${race.id}`);
-        const me2 = fresh.predictions.find((p) => p.user.id === state.me.id);
-        if (!fresh.race.result?.confirmed || !me2?.settled || !d.isConnected) return;
-        clearInterval(poll);
-        const at = Math.round(track.scrollLeft / track.clientWidth);
-        track.innerHTML = me2.tickets.map((t, i) => slipHtml(t, i, me2.tickets.length, fresh.race, true)).join('');
-        track.scrollLeft = track.clientWidth * at;
-        d.querySelector('.slips-sum span').innerHTML = `購入 ${yen(total)}・払戻 <b class="${me2.ret > 0 ? 'plus' : ''}">${yen(me2.ret)}</b>`;
-        toast(me2.ret > 0 ? `的中！ 払戻 ${yen(me2.ret)}` : '結果が出ました');
-      } catch (e) { /* 次の回にまた見る */ }
-    }, 60 * 1000);
-  }
   const onKey = (ev) => { if (ev.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
   sheet.addEventListener('click', (ev) => { if (ev.target === sheet) close(); });
@@ -1306,6 +1359,20 @@ function openWizard(entries, draft, onAdd, oddsKind) {
     const full = { ...t, type: w.type, amount: w.amount, cols: t.cols.map((c) => [...c].sort((x, y) => x - y)) };
     if (w.method === 'normal') full.cols = t.cols.map((c) => [...c]);
     return { ...full, points: expandTicket(full).length };
+  }
+
+  // 修正: 保存済みの買い目から選択を戻して、金額のステップから始める
+  if (editing) {
+    const t = editing;
+    w.type = t.type;
+    w.amount = t.amount;
+    const c = t.cols.map((x) => [...x]);
+    if (def().picks === 1) w.sel.p0 = c[0];
+    else if (t.mode === 'box') { w.method = 'box'; w.sel.box = c[0]; }
+    else if (t.kind === 'nagashi') { w.method = 'nagashi'; w.sel.axis = c.slice(0, t.axis || 1).map((x) => x[0]); w.sel.partners = c.at(-1); }
+    else if (t.kind === 'normal' || (!t.kind && c.every((x) => x.length === 1))) { w.method = 'normal'; c.forEach((x, i) => { w.sel[`p${i}`] = x; }); }
+    else { w.method = 'formation'; c.forEach((x, i) => { w.sel[`p${i}`] = x; }); }
+    w.step = steps().length - 1;
   }
 
   // 選択肢の行（馬、枠連なら枠）
@@ -1403,19 +1470,30 @@ function openWizard(entries, draft, onAdd, oddsKind) {
     box.innerHTML = `
       <div class="sheet-head">
         <button class="icon-btn" id="w-close" aria-label="閉じる">×</button>
-        <b>買い目を追加</b>
+        <b>${editing ? '買い目を修正' : '買い目を追加'}</b>
         <span class="w-pts">${w.type && st.id !== 'type' ? `${def().label} ${pts}点` : ''}</span>
       </div>
       <ol class="w-steps">${list.map((x, i) => `<li class="${i === w.step ? 'now' : i < w.step ? 'done' : ''}">${esc(x.label)}</li>`).join('')}</ol>
+      ${(() => {
+        const cur = pts ? (({ points, ...x }) => x)(t) : null;
+        const all = cur ? [...others, cur] : others;
+        if (!all.length) return '';
+        const n = all.reduce((s, x) => s + expandTicket(x).length, 0);
+        const sum = all.reduce((s, x) => s + expandTicket(x).length * x.amount, 0);
+        return `<button class="w-cart-bar ${w.cart ? 'open' : ''}" id="w-cart" aria-expanded="${w.cart}"><span>🎫 買い目ぜんたい${cur ? '（作成中を含む）' : ''}</span><b>${all.length}件・${n}点 ${yen(sum)}</b><i aria-hidden="true">${w.cart ? '▴' : '▾'}</i></button>
+          ${w.cart ? `<div class="w-cart">${ticketOverview(all, entries)}
+            <ul class="w-cart-list">${all.map((x) => `<li class="${x === cur ? 'cur' : ''}"><span class="bt bt-${x.type}">${BET_TYPES[x.type].label}</span><b class="one">${esc(ticketShort(x))}</b><span class="num">${expandTicket(x).length}点 ${yen(expandTicket(x).length * x.amount)}</span>${x === cur ? '<em>作成中</em>' : ''}</li>`).join('')}</ul></div>` : ''}`;
+      })()}
       <div class="sheet-body">${body}</div>
       <div class="sheet-foot">
         <button class="btn" id="w-back">${w.step === 0 ? 'やめる' : '← 戻る'}</button>
-        <button class="btn ${last ? 'accent' : 'primary'} grow" id="w-next" ${valid(st) ? '' : 'disabled'}>${last ? `買い目に追加（${yen(pts * w.amount)}）` : '次へ →'}</button>
+        <button class="btn ${last ? 'accent' : 'primary'} grow" id="w-next" ${valid(st) ? '' : 'disabled'}>${last ? `${editing ? '修正して保存' : '追加して保存'}（${yen(pts * w.amount)}）` : '次へ →'}</button>
       </div>`;
     box.querySelector('.sheet-body').scrollTop = keepTop;
 
     const go = (d) => { w.step += d; render(); };
     box.querySelector('#w-close').onclick = close;
+    box.querySelector('#w-cart')?.addEventListener('click', () => { w.cart = !w.cart; render(); });
     box.querySelector('#w-back').onclick = () => (w.step === 0 ? close() : go(-1));
     box.querySelector('#w-next').onclick = () => {
       if (!last) return go(1);
