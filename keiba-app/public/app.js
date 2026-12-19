@@ -818,6 +818,7 @@ async function renderRace(id, tab) {
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
       ${videoLinks(race, started)}
       ${status}
+      ${mine?.tickets?.length ? `<button type="button" class="slip-open" id="slip-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M15 5v12" stroke-dasharray="2 2"/></svg>自分の馬券を見る<b>${mine.tickets.length}枚</b></button>` : ''}
       ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}
       ${entries.length && !race.result?.confirmed && !started ? `<div class="odds-bar"><span class="odds-at" id="odds-at">${oddsAtText(race)}</span><button class="odds-refresh" id="odds-refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>オッズ更新</button></div>`
         : race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
@@ -848,6 +849,7 @@ async function renderRace(id, tab) {
   show(tab);
 
   // オッズ更新: 書きかけの印・買い目はそのままで、オッズだけ差し替える
+  document.getElementById('slip-open')?.addEventListener('click', () => openSlips(race, mine));
   document.getElementById('odds-refresh')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     try {
@@ -1241,6 +1243,26 @@ function openWizard(entries, draft, onAdd, oddsKind) {
   document.body.classList.add('lock');
   const box = sheet.firstElementChild;
   const close = () => { sheet.remove(); document.body.classList.remove('lock'); document.removeEventListener('keydown', onKey); };
+  // 発走後、結果が出るまで1分ごとに見に行き、確定したらその場で「的中」のはんこを押す
+  let poll = null;
+  const post = race.postAt ? Date.parse(race.postAt) : null;
+  if (!settled && post) {
+    poll = setInterval(async () => {
+      if (!d.isConnected) { clearInterval(poll); return; }
+      if (Date.now() < post || document.visibilityState !== 'visible') return;
+      try {
+        const fresh = await api(`/api/races/${race.id}`);
+        const me2 = fresh.predictions.find((p) => p.user.id === state.me.id);
+        if (!fresh.race.result?.confirmed || !me2?.settled || !d.isConnected) return;
+        clearInterval(poll);
+        const at = Math.round(track.scrollLeft / track.clientWidth);
+        track.innerHTML = me2.tickets.map((t, i) => slipHtml(t, i, me2.tickets.length, fresh.race, true)).join('');
+        track.scrollLeft = track.clientWidth * at;
+        d.querySelector('.slips-sum span').innerHTML = `購入 ${yen(total)}・払戻 <b class="${me2.ret > 0 ? 'plus' : ''}">${yen(me2.ret)}</b>`;
+        toast(me2.ret > 0 ? `的中！ 払戻 ${yen(me2.ret)}` : '結果が出ました');
+      } catch (e) { /* 次の回にまた見る */ }
+    }, 60 * 1000);
+  }
   const onKey = (ev) => { if (ev.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
   sheet.addEventListener('click', (ev) => { if (ev.target === sheet) close(); });
@@ -2267,3 +2289,125 @@ async function renderAdmin() {
   window.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(check); }, { passive: true });
   window.addEventListener('hashchange', () => setTimeout(check, 50));
 })();
+
+
+// ---------- 自分の馬券を、馬券のような見た目で（レースを見ながら横にめくる） ----------
+const PAY_LABEL_SHORT = { tansho: '単勝', fukusho: '複勝', wakuren: '枠連', umaren: '馬連', wide: 'ワイド', umatan: '馬単', sanrenpuku: '3連複', sanrentan: '3連単' };
+function slipCols(t) {
+  const def = BET_TYPES[t.type];
+  const k = def.picks;
+  if (t.mode === 'box') return { kind: 'ボックス', cols: [{ label: def.frame ? '枠' : '馬番', nums: t.cols[0] || [] }] };
+  if (t.kind === 'nagashi') {
+    const ax = t.axis || 1;
+    return { kind: 'ながし', cols: [...t.cols.slice(0, ax).map((c, i) => ({ label: def.ordered ? `${i + 1}着` : ax > 1 ? `軸${i + 1}` : '軸', nums: c })), { label: '相手', nums: t.cols.at(-1) || [] }] };
+  }
+  const single = t.cols.every((c) => c.length === 1);
+  const lab = (i) => (k === 1 ? (def.frame ? '枠' : '馬番') : def.ordered ? `${i + 1}着` : `${i + 1}頭目`);
+  return { kind: single ? '通常' : 'フォーメーション', cols: t.cols.slice(0, k).map((c, i) => ({ label: lab(i), nums: c })) };
+}
+function slipHtml(t, i, n, race, settled) {
+  const def = BET_TYPES[t.type];
+  const entries = race.entries || [];
+  const rankOf = (u) => race.result?.order?.find((o) => o.umaban === u)?.rank;
+  const { kind, cols } = slipCols(t);
+  const points = t.points || expandTicket(t).length;
+  const d = new Date(`${race.date}T12:00:00+09:00`);
+  const chip = (num) => {
+    if (def.frame) return `<span class="sl-horse"><span class="uma w${num}">${num}</span><small>${num}枠</small></span>`;
+    const e = entries.find((x) => x.umaban === num);
+    const r = rankOf(num);
+    return `<span class="sl-horse ${r && r <= 3 ? `in r${r}` : ''}"><span class="uma w${e?.waku || ''}">${num}</span><small class="one">${esc(e?.name || '')}</small>${r ? `<i>${r}着</i>` : ''}</span>`;
+  };
+  let foot = '';
+  if (settled) {
+    foot = t.ret > 0
+      ? `<div class="sl-stamp hit">的中<b>${yen(t.ret)}</b></div>`
+      : '<div class="sl-stamp miss">はずれ</div>';
+  } else {
+    const est = estimatePayout(t, entries);
+    if (est) foot = `<div class="sl-est">当たれば 約<b>${est.hitMin === est.hitMax ? yen(est.hitMin) : `${yen(est.hitMin)}〜${yen(est.hitMax)}`}</b></div>`;
+  }
+  return `<article class="slip bt-${t.type} ${settled ? (t.ret > 0 ? 'is-hit' : 'is-miss') : ''}" aria-label="${i + 1}枚目 ${esc(t.label || ticketLabel(t))}">
+    <div class="sl-head"><span class="sl-brand">予想ボード</span><span class="sl-no">${i + 1} / ${n}</span></div>
+    <div class="sl-race">
+      <div class="sl-place"><b>${esc(race.venue || '')}</b><b class="sl-r">${race.raceNo}<small>R</small></b></div>
+      <div class="sl-when"><span>${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）</span><span>${esc(race.startTime || '')}${race.startTime ? '発走' : ''}</span><b class="one">${esc(race.name || '')}</b></div>
+    </div>
+    <div class="sl-type"><span class="sl-bt">${PAY_LABEL_SHORT[t.type]}</span><span class="sl-kind">${kind}</span></div>
+    <div class="sl-cols">${cols.map((c) => `<div class="sl-col"><span class="sl-lab">${c.label}</span><div class="sl-nums">${c.nums.map(chip).join('')}</div></div>`).join('')}</div>
+    <div class="sl-money">
+      <span>${points > 1 ? `各組 ${yen(t.amount)} × ${points}組` : '1組'}</span>
+      <span class="sl-total">合計<b>${yen(t.amount * points)}</b></span>
+    </div>
+    ${foot}
+    <div class="sl-bar" aria-hidden="true"></div>
+  </article>`;
+}
+let slipWake = null;
+async function keepScreenOn(on) {
+  try {
+    if (on && 'wakeLock' in navigator && document.visibilityState === 'visible') slipWake = await navigator.wakeLock.request('screen');
+    else if (!on && slipWake) { await slipWake.release(); slipWake = null; }
+  } catch (e) { /* 対応していない端末 */ }
+}
+function openSlips(race, mine) {
+  const tickets = mine?.tickets || [];
+  if (!tickets.length) return;
+  const settled = !!mine.settled;
+  const total = tickets.reduce((s, t) => s + t.amount * (t.points || expandTicket(t).length), 0);
+  const d = document.createElement('div');
+  d.className = 'slips';
+  d.setAttribute('role', 'dialog');
+  d.setAttribute('aria-modal', 'true');
+  d.setAttribute('aria-label', '自分の馬券');
+  d.innerHTML = `
+    <div class="slips-top">
+      <button class="icon-btn" data-x aria-label="閉じる">×</button>
+      <div class="slips-sum"><b>自分の馬券 ${tickets.length}枚</b><span>購入 ${yen(total)}${settled ? `・払戻 <b class="${mine.ret > 0 ? 'plus' : ''}">${yen(mine.ret)}</b>` : ''}</span></div>
+    </div>
+    <div class="slips-track">${tickets.map((t, i) => slipHtml(t, i, tickets.length, race, settled)).join('')}</div>
+    <div class="slips-dots">${tickets.length > 1 ? tickets.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('') : ''}</div>
+    <p class="slips-note">${'wakeLock' in navigator ? 'この画面を開いている間は、画面が暗くなりません。' : ''}${tickets.length > 1 ? '横にめくると次の馬券。' : ''}</p>`;
+  document.body.appendChild(d);
+  document.body.classList.add('lock');
+  const track = d.querySelector('.slips-track');
+  const dots = [...d.querySelectorAll('.slips-dots i')];
+  track.addEventListener('scroll', () => {
+    const i = Math.round(track.scrollLeft / track.clientWidth);
+    dots.forEach((x, j) => x.classList.toggle('on', j === i));
+  }, { passive: true });
+  const onVis = () => { if (document.visibilityState === 'visible' && d.isConnected) keepScreenOn(true); };
+  document.addEventListener('visibilitychange', onVis);
+  const close = () => {
+    d.remove();
+    document.body.classList.remove('lock');
+    document.removeEventListener('visibilitychange', onVis);
+    document.removeEventListener('keydown', onKey);
+    if (poll) clearInterval(poll);
+    keepScreenOn(false);
+  };
+  // 発走後、結果が出るまで1分ごとに見に行き、確定したらその場で「的中」のはんこを押す
+  let poll = null;
+  const post = race.postAt ? Date.parse(race.postAt) : null;
+  if (!settled && post) {
+    poll = setInterval(async () => {
+      if (!d.isConnected) { clearInterval(poll); return; }
+      if (Date.now() < post || document.visibilityState !== 'visible') return;
+      try {
+        const fresh = await api(`/api/races/${race.id}`);
+        const me2 = fresh.predictions.find((p) => p.user.id === state.me.id);
+        if (!fresh.race.result?.confirmed || !me2?.settled || !d.isConnected) return;
+        clearInterval(poll);
+        const at = Math.round(track.scrollLeft / track.clientWidth);
+        track.innerHTML = me2.tickets.map((t, i) => slipHtml(t, i, me2.tickets.length, fresh.race, true)).join('');
+        track.scrollLeft = track.clientWidth * at;
+        d.querySelector('.slips-sum span').innerHTML = `購入 ${yen(total)}・払戻 <b class="${me2.ret > 0 ? 'plus' : ''}">${yen(me2.ret)}</b>`;
+        toast(me2.ret > 0 ? `的中！ 払戻 ${yen(me2.ret)}` : '結果が出ました');
+      } catch (e) { /* 次の回にまた見る */ }
+    }, 60 * 1000);
+  }
+  const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  d.querySelector('[data-x]').onclick = close;
+  keepScreenOn(true);
+}

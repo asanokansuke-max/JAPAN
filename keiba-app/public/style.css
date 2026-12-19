@@ -1357,3 +1357,70 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .inst-ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--soft); color: var(--green-d); font-size: 20px; font-weight: 800; }
 .inst-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 [hidden] { display: none !important; }
+
+/* ---------- 自分の馬券（馬券のような見た目で横にめくる） ---------- */
+.slip-open { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 7px 14px 7px 10px; border: 0; border-radius: 999px;
+  background: rgba(255,255,255,.95); color: #0b5e3a; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.slip-open svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.slip-open b { padding: 1px 8px; border-radius: 999px; background: #0b5e3a; color: #fff; font-size: 11px; }
+.hero-G1 .slip-open { color: #2b1d00; } .hero-G1 .slip-open b { background: #2b1d00; color: #ffd23f; }
+
+.slips { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; background: #0d1512; color: #fff;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: up .18s ease-out; }
+.slips-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px 4px; }
+.slips-top .icon-btn { background: rgba(255,255,255,.12); color: #fff; }
+.slips-sum { display: flex; flex-direction: column; line-height: 1.35; }
+.slips-sum b { font-size: 16px; }
+.slips-sum span { font-size: 12px; color: rgba(255,255,255,.7); }
+.slips-sum .plus { color: #ffd23f; }
+.slips-track { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; align-items: center; overscroll-behavior: contain; }
+.slips-track::-webkit-scrollbar { display: none; }
+.slips-dots { display: flex; justify-content: center; gap: 6px; min-height: 8px; }
+.slips-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.25); transition: width .2s, background .2s; }
+.slips-dots i.on { width: 20px; border-radius: 4px; background: #fff; }
+.slips-note { margin: 10px 16px 14px; text-align: center; font-size: 11.5px; color: rgba(255,255,255,.55); }
+
+.slip { position: relative; flex: 0 0 100%; scroll-snap-align: center; box-sizing: border-box; margin: 0; padding: 0 22px;
+  display: flex; flex-direction: column; }
+.slip > * { background: #fffdf6; color: #1d2621; }
+.slip .sl-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-radius: 16px 16px 0 0;
+  background: var(--bt); color: #fff; font-weight: 800; }
+.sl-brand { font-size: 13px; letter-spacing: .12em; }
+.sl-no { font-size: 12px; opacity: .85; }
+.sl-race { display: flex; gap: 14px; align-items: center; padding: 14px 18px 10px; border-bottom: 1.5px dashed #d9d3c3; }
+.sl-place { flex: none; display: flex; flex-direction: column; align-items: center; padding: 6px 10px; border: 2px solid #1d2621; border-radius: 10px; line-height: 1.1; }
+.sl-place b { font-size: 18px; }
+.sl-r { font-size: 30px !important; font-variant-numeric: tabular-nums; }
+.sl-r small { font-size: 14px; margin-left: 1px; }
+.sl-when { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; color: #5d6a63; }
+.sl-when b { font-size: 17px; color: #1d2621; }
+.sl-type { display: flex; align-items: center; gap: 10px; padding: 12px 18px 6px; }
+.sl-bt { padding: 3px 14px; border-radius: 8px; background: var(--bt); color: #fff; font-size: 22px; font-weight: 900; letter-spacing: .04em; }
+.sl-kind { font-size: 14px; font-weight: 800; color: #5d6a63; }
+.sl-cols { display: flex; flex-direction: column; gap: 8px; padding: 6px 18px 12px; }
+.sl-col { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
+.sl-lab { margin-top: 7px; font-size: 12px; font-weight: 800; color: #5d6a63; text-align: center; padding: 2px 0; border-radius: 6px; background: #efe9da; }
+.sl-nums { display: flex; flex-wrap: wrap; gap: 6px; }
+.sl-horse { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 4px; border-radius: 12px; background: #f3efe3; }
+.sl-horse .uma { min-width: 32px; height: 32px; font-size: 16px; }
+.sl-horse small { font-size: 13px; font-weight: 800; }
+.sl-horse i { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #e3ddcc; color: #5d6a63; }
+.sl-horse.in { background: #fff3c4; box-shadow: inset 0 0 0 2px #ffc233; }
+.sl-horse.r1 i { background: #ffd23f; color: #3b2f00; } .sl-horse.r2 i { background: #cfd8df; color: #2b3640; } .sl-horse.r3 i { background: #f0b07a; color: #4a2a00; }
+.sl-money { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 18px; border-top: 1.5px dashed #d9d3c3; font-size: 13px; color: #5d6a63; }
+.sl-total { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 800; color: #1d2621; }
+.sl-total b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.sl-est { padding: 0 18px 10px; font-size: 12.5px; color: #5d6a63; text-align: right; }
+.sl-est b { margin-left: 4px; color: #1d2621; font-size: 15px; }
+.sl-stamp { position: absolute; right: 34px; top: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 104px; height: 104px;
+  border-radius: 50%; border: 4px solid currentColor; transform: rotate(-14deg); font-size: 24px; font-weight: 900; letter-spacing: .1em; background: transparent !important; pointer-events: none; mix-blend-mode: multiply; opacity: .85; }
+.sl-stamp b { font-size: 13px; letter-spacing: 0; }
+.sl-stamp.hit { color: #e8264f; }
+.sl-stamp.miss { color: rgba(29,38,33,.35); font-size: 20px; }
+.slip.is-miss > :not(.sl-stamp) { filter: saturate(.5); }
+/* 下の端: 切り取り線のような丸い切り欠きと、飾りのバーコード */
+.sl-bar { height: 46px; border-radius: 0 0 16px 16px; background:
+  repeating-linear-gradient(90deg, #1d2621 0 2px, transparent 2px 4px, #1d2621 4px 5px, transparent 5px 9px, #1d2621 9px 12px, transparent 12px 14px) 18px 12px / calc(100% - 36px) 22px no-repeat, #fffdf6;
+  -webkit-mask: radial-gradient(circle 9px at 0 0, transparent 98%, #000) top left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 0, transparent 98%, #000) top right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 9px at 0 0, transparent 98%, #000) top left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 0, transparent 98%, #000) top right / 51% 100% no-repeat; }
+.slip .sl-bar { border-top: 1.5px dashed #d9d3c3; }
