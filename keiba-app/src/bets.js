@@ -143,9 +143,9 @@ export function entryKey(e) {
   return e.horseId ? `h:${e.horseId}` : `n:${e.name}`;
 }
 
-/** 全頭の馬番が決まっているか */
+/** 全頭の枠番・馬番が決まっているか */
 export function isDrawFixed(entries) {
-  return !!entries?.length && entries.every((e) => e.umaban != null);
+  return !!entries?.length && entries.every((e) => e.waku != null && e.umaban != null);
 }
 
 /** 枠順確定前の鍵で付けた印を、今の出馬表の鍵に付け替える */

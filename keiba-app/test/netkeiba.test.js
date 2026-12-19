@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseJockeyName, parseRaceList, parseShutuba, parseOdds, parseResult, parseRaceId } from '../src/sources/netkeiba.js';
+import { isDrawFixed } from '../src/bets.js';
 
 const fx = (f) => fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 
@@ -46,6 +47,22 @@ test('出馬表', () => {
   assert.equal(b.odds, null);
   assert.equal(b.ninki, null);
   assert.equal(c.scratched, true);
+});
+
+test('枠順確定は枠番・馬番の両方が全頭そろった場合だけ', () => {
+  assert.equal(isDrawFixed([{ waku: 1, umaban: 1 }, { waku: 2, umaban: 2 }]), true);
+  assert.equal(isDrawFixed([{ waku: null, umaban: 1 }, { waku: 2, umaban: 2 }]), false);
+  assert.equal(isDrawFixed([{ waku: 1, umaban: null }, { waku: 2, umaban: 2 }]), false);
+  assert.equal(isDrawFixed([]), false);
+});
+
+test('枠番セルのクラス名が Waku の場合も枠番を読む', () => {
+  const html = `<table><tr class="Header"><th>枠</th><th>馬番</th><th>馬名</th></tr>
+    <tr class="HorseList"><td class="Waku">1</td><td class="Umaban">1</td><td class="HorseName"><a>サンプル1</a></td></tr>
+    <tr class="HorseList"><td class="Waku">2</td><td class="Umaban">2</td><td class="HorseName"><a>サンプル2</a></td></tr>
+    <tr class="HorseList"><td class="Waku">3</td><td class="Umaban">3</td><td class="HorseName"><a>サンプル3</a></td></tr></table>`;
+  const r = parseShutuba(html, '202609050611');
+  assert.deepEqual(r.entries.map((e) => e.waku), [1, 2, 3]);
 });
 
 test('オッズ', () => {

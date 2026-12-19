@@ -67,7 +67,7 @@ test('枠順確定前の印は、枠順が決まると馬番に引き継がれ�
   assert.equal(isDrawFixed(pre), false);
   const marks = { 'h:111': '◎', 'n:ミドリ': '○', 'h:333': '▲' };
   assert.deepEqual(migrateMarks(marks, pre), marks, '確定前はそのまま');
-  const post = [{ name: 'アオイ', horseId: '111', umaban: 7 }, { name: 'ミドリ', horseId: '222', umaban: 3 }];
+  const post = [{ name: 'アオイ', horseId: '111', waku: 4, umaban: 7 }, { name: 'ミドリ', horseId: '222', waku: 2, umaban: 3 }];
   assert.equal(isDrawFixed(post), true);
   assert.deepEqual(migrateMarks(marks, post), { 7: '◎', 3: '○' }, '出走しない馬の印は消える');
   assert.deepEqual(migrateMarks({ 5: '◎' }, post), { 5: '◎' });
