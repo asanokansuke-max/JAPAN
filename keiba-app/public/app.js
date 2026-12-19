@@ -2305,6 +2305,10 @@ function slipCols(t) {
   const lab = (i) => (k === 1 ? (def.frame ? '枠' : '馬番') : def.ordered ? `${i + 1}着` : `${i + 1}頭目`);
   return { kind: single ? '通常' : 'フォーメーション', cols: t.cols.slice(0, k).map((c, i) => ({ label: lab(i), nums: c })) };
 }
+// 横長の券面（場名・回日・レース番号 / 式別・方式 / 馬番 / 各組・組数・合計 / 右端の控え）
+// 配置だけを本物の馬券に寄せたアプリ独自のデザイン（公式の名前・ロゴ・地紋・QR は使わない）
+const ZEN = (n) => String(n).replace(/[0-9]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+const stars = (yenText, width = 8) => `${'★'.repeat(Math.max(0, width - yenText.length))}${yenText}`;
 function slipHtml(t, i, n, race, settled) {
   const def = BET_TYPES[t.type];
   const entries = race.entries || [];
@@ -2312,35 +2316,43 @@ function slipHtml(t, i, n, race, settled) {
   const { kind, cols } = slipCols(t);
   const points = t.points || expandTicket(t).length;
   const d = new Date(`${race.date}T12:00:00+09:00`);
-  const chip = (num) => {
-    if (def.frame) return `<span class="sl-horse"><span class="uma w${num}">${num}</span><small>${num}枠</small></span>`;
-    const e = entries.find((x) => x.umaban === num);
-    const r = rankOf(num);
-    return `<span class="sl-horse ${r && r <= 3 ? `in r${r}` : ''}"><span class="uma w${e?.waku || ''}">${num}</span><small class="one">${esc(e?.name || '')}</small>${r ? `<i>${r}着</i>` : ''}</span>`;
+  const kai = Number(String(race.id).slice(6, 8)) || '';
+  const nichi = Number(String(race.id).slice(8, 10)) || '';
+  const num = (u) => {
+    const r = def.frame ? null : rankOf(u);
+    const e = def.frame ? null : entries.find((x) => x.umaban === u);
+    return `<span class="tk-n ${r && r <= 3 ? `in r${r}` : ''}"><b>${String(u).padStart(2, '0')}</b>${e ? `<small class="one">${esc(e.name)}</small>` : ''}${r ? `<i>${r}着</i>` : ''}</span>`;
   };
-  let foot = '';
-  if (settled) {
-    foot = t.ret > 0
-      ? `<div class="sl-stamp hit">的中<b>${yen(t.ret)}</b></div>`
-      : '<div class="sl-stamp miss">はずれ</div>';
-  } else {
-    const est = estimatePayout(t, entries);
-    if (est) foot = `<div class="sl-est">当たれば 約<b>${est.hitMin === est.hitMax ? yen(est.hitMin) : `${yen(est.hitMin)}〜${yen(est.hitMax)}`}</b></div>`;
-  }
+  const amt = Number(t.amount).toLocaleString('ja-JP');
+  const totalTxt = (t.amount * points).toLocaleString('ja-JP');
+  let mark = '';
+  if (settled) mark = t.ret > 0 ? `<div class="sl-stamp hit">的中<b>${yen(t.ret)}</b></div>` : '<div class="sl-stamp miss">はずれ</div>';
+  const est = !settled && estimatePayout(t, entries);
   return `<article class="slip bt-${t.type} ${settled ? (t.ret > 0 ? 'is-hit' : 'is-miss') : ''}" aria-label="${i + 1}枚目 ${esc(t.label || ticketLabel(t))}">
-    <div class="sl-head"><span class="sl-brand">予想ボード</span><span class="sl-no">${i + 1} / ${n}</span></div>
-    <div class="sl-race">
-      <div class="sl-place"><b>${esc(race.venue || '')}</b><b class="sl-r">${race.raceNo}<small>R</small></b></div>
-      <div class="sl-when"><span>${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）</span><span>${esc(race.startTime || '')}${race.startTime ? '発走' : ''}</span><b class="one">${esc(race.name || '')}</b></div>
+    <div class="tk-face">
+      <div class="tk-main">
+        <div class="tk-r1">
+          <span class="tk-place"><b>${esc(race.venue || '')}</b><small>${kai ? `${ZEN(kai)}回${ZEN(nichi)}日` : ''}</small></span>
+          <span class="tk-race"><b>${race.raceNo}</b><small>レース</small></span>
+          <span class="tk-date">${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）<em class="one">${esc(race.name || '')}</em></span>
+        </div>
+        <div class="tk-r2"><span class="tk-bt">${PAY_LABEL_SHORT[t.type]}</span><span class="tk-kind">${kind === '通常' ? '' : kind}</span></div>
+        <div class="tk-cols">${cols.map((c) => `<div class="tk-col"><span class="tk-lab">${c.label}</span><span class="tk-nums">${c.nums.map(num).join('')}</span></div>`).join('')}</div>
+        <div class="tk-money">
+          <span><small>${points > 1 ? '各組' : '金額'}</small><b>${stars(`${amt}円`)}</b></span>
+          ${points > 1 ? `<span><small>組数</small><b>${points}</b></span>` : ''}
+          <span class="tk-total"><small>合計</small><b>${stars(`${totalTxt}円`)}</b></span>
+        </div>
+      </div>
+      <div class="tk-stub" aria-hidden="true">
+        <span class="tk-brand">予想ボード</span>
+        <span class="tk-pat"></span>
+        <span class="tk-no">No.${String(i + 1).padStart(2, '0')}/${String(n).padStart(2, '0')}</span>
+        <span class="tk-memo">記録用・非公式</span>
+      </div>
+      ${mark}
     </div>
-    <div class="sl-type"><span class="sl-bt">${PAY_LABEL_SHORT[t.type]}</span><span class="sl-kind">${kind}</span></div>
-    <div class="sl-cols">${cols.map((c) => `<div class="sl-col"><span class="sl-lab">${c.label}</span><div class="sl-nums">${c.nums.map(chip).join('')}</div></div>`).join('')}</div>
-    <div class="sl-money">
-      <span>${points > 1 ? `各組 ${yen(t.amount)} × ${points}組` : '1組'}</span>
-      <span class="sl-total">合計<b>${yen(t.amount * points)}</b></span>
-    </div>
-    ${foot}
-    <div class="sl-bar" aria-hidden="true"></div>
+    ${est ? `<p class="sl-est">当たれば 約<b>${est.hitMin === est.hitMax ? yen(est.hitMin) : `${yen(est.hitMin)}〜${yen(est.hitMax)}`}</b></p>` : ''}
   </article>`;
 }
 let slipWake = null;

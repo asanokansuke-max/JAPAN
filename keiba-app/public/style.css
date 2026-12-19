@@ -1380,47 +1380,68 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .slips-dots i.on { width: 20px; border-radius: 4px; background: #fff; }
 .slips-note { margin: 10px 16px 14px; text-align: center; font-size: 11.5px; color: rgba(255,255,255,.55); }
 
-.slip { position: relative; flex: 0 0 100%; scroll-snap-align: center; box-sizing: border-box; margin: 0; padding: 0 22px;
-  display: flex; flex-direction: column; }
-.slip > * { background: #fffdf6; color: #1d2621; }
-.slip .sl-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-radius: 16px 16px 0 0;
-  background: var(--bt); color: #fff; font-weight: 800; }
-.sl-brand { font-size: 13px; letter-spacing: .12em; }
-.sl-no { font-size: 12px; opacity: .85; }
-.sl-race { display: flex; gap: 14px; align-items: center; padding: 14px 18px 10px; border-bottom: 1.5px dashed #d9d3c3; }
-.sl-place { flex: none; display: flex; flex-direction: column; align-items: center; padding: 6px 10px; border: 2px solid #1d2621; border-radius: 10px; line-height: 1.1; }
-.sl-place b { font-size: 18px; }
-.sl-r { font-size: 30px !important; font-variant-numeric: tabular-nums; }
-.sl-r small { font-size: 14px; margin-left: 1px; }
-.sl-when { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; color: #5d6a63; }
-.sl-when b { font-size: 17px; color: #1d2621; }
-.sl-type { display: flex; align-items: center; gap: 10px; padding: 12px 18px 6px; }
-.sl-bt { padding: 3px 14px; border-radius: 8px; background: var(--bt); color: #fff; font-size: 22px; font-weight: 900; letter-spacing: .04em; }
-.sl-kind { font-size: 14px; font-weight: 800; color: #5d6a63; }
-.sl-cols { display: flex; flex-direction: column; gap: 8px; padding: 6px 18px 12px; }
-.sl-col { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
-.sl-lab { margin-top: 7px; font-size: 12px; font-weight: 800; color: #5d6a63; text-align: center; padding: 2px 0; border-radius: 6px; background: #efe9da; }
-.sl-nums { display: flex; flex-wrap: wrap; gap: 6px; }
-.sl-horse { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 4px; border-radius: 12px; background: #f3efe3; }
-.sl-horse .uma { min-width: 32px; height: 32px; font-size: 16px; }
-.sl-horse small { font-size: 13px; font-weight: 800; }
-.sl-horse i { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #e3ddcc; color: #5d6a63; }
-.sl-horse.in { background: #fff3c4; box-shadow: inset 0 0 0 2px #ffc233; }
-.sl-horse.r1 i { background: #ffd23f; color: #3b2f00; } .sl-horse.r2 i { background: #cfd8df; color: #2b3640; } .sl-horse.r3 i { background: #f0b07a; color: #4a2a00; }
-.sl-money { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 18px; border-top: 1.5px dashed #d9d3c3; font-size: 13px; color: #5d6a63; }
-.sl-total { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 800; color: #1d2621; }
-.sl-total b { font-size: 24px; font-variant-numeric: tabular-nums; }
-.sl-est { padding: 0 18px 10px; font-size: 12.5px; color: #5d6a63; text-align: right; }
-.sl-est b { margin-left: 4px; color: #1d2621; font-size: 15px; }
-.sl-stamp { position: absolute; right: 34px; top: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 104px; height: 104px;
-  border-radius: 50%; border: 4px solid currentColor; transform: rotate(-14deg); font-size: 24px; font-weight: 900; letter-spacing: .1em; background: transparent !important; pointer-events: none; mix-blend-mode: multiply; opacity: .85; }
-.sl-stamp b { font-size: 13px; letter-spacing: 0; }
+.slip { position: relative; flex: 0 0 100%; scroll-snap-align: center; box-sizing: border-box; margin: 0; padding: 0 14px;
+  display: flex; flex-direction: column; justify-content: center; container-type: inline-size; }
+/* 券面: 横長。文字は券の幅に合わせて大きさが変わる */
+.tk-face { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 21%; min-height: 54cqw; border-radius: 2.2cqw; overflow: hidden;
+  color: #17221c; font-feature-settings: "palt"; box-shadow: 0 0 0 1px rgba(0,0,0,.25);
+  background:
+    radial-gradient(circle at 30% 40%, rgba(160, 205, 180, .18) 0 18%, transparent 19%) 0 0 / 7cqw 7cqw,
+    repeating-linear-gradient(135deg, rgba(120, 170, 145, .10) 0 1px, transparent 1px 6px),
+    #fbfcf6; }
+.tk-main { display: flex; flex-direction: column; gap: 1.6cqw; padding: 3cqw 3cqw 2.6cqw 3.4cqw; min-width: 0; }
+.tk-r1 { display: flex; align-items: flex-end; gap: 3cqw; padding-bottom: 1.6cqw; border-bottom: .35cqw solid #17221c; }
+.tk-place { flex: none; display: flex; flex-direction: column; line-height: 1; white-space: nowrap; }
+.tk-place b { font-size: 7.4cqw; font-weight: 900; letter-spacing: .04em; }
+.tk-place small { margin-top: .8cqw; font-size: 2.7cqw; font-weight: 800; }
+.tk-race { flex: none; display: flex; align-items: baseline; gap: .6cqw; line-height: 1; white-space: nowrap; }
+.tk-race b { font-size: 10cqw; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tk-race small { font-size: 2.8cqw; font-weight: 800; }
+.tk-date { flex: 1 1 0; margin-left: auto; min-width: 0; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; font-size: 2.5cqw; font-weight: 700; color: #3a4a41; text-align: right; }
+.tk-date em { max-width: 100%; font-style: normal; font-size: 2.9cqw; font-weight: 900; color: #17221c; }
+.tk-r2 { display: flex; align-items: baseline; gap: 2.4cqw; }
+.tk-bt { white-space: nowrap; font-size: 7.2cqw; font-weight: 900; letter-spacing: .06em; line-height: 1.05; }
+.tk-kind { white-space: nowrap; font-size: 3.6cqw; font-weight: 900; }
+.tk-cols { flex: 1; display: flex; flex-direction: column; gap: 1.2cqw; }
+.tk-col { display: grid; grid-template-columns: 9.5cqw minmax(0, 1fr); gap: 1.6cqw; align-items: start; }
+.tk-lab { white-space: nowrap; margin-top: .6cqw; font-size: 2.7cqw; font-weight: 900; text-align: center; border: .3cqw solid #17221c; border-radius: .8cqw; padding: .2cqw 0; }
+.tk-nums { display: flex; flex-wrap: wrap; gap: .6cqw 2.2cqw; }
+.tk-n { position: relative; display: inline-flex; align-items: baseline; gap: .8cqw; max-width: 100%; }
+.tk-n b { flex: none; font-size: 6cqw; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.1; }
+.tk-n small { white-space: nowrap; max-width: 24cqw; font-size: 2.5cqw; font-weight: 800; color: #3a4a41; }
+.tk-n i { flex: none; white-space: nowrap; font-style: normal; font-size: 2.2cqw; font-weight: 900; padding: .1cqw 1cqw; border-radius: 99px; background: #e3e7de; color: #3a4a41; }
+.tk-n.in b { background: linear-gradient(transparent 55%, #ffe066 55%); }
+.tk-n.r1 i { background: #ffd23f; color: #3b2f00; } .tk-n.r2 i { background: #cfd8df; color: #2b3640; } .tk-n.r3 i { background: #f0b07a; color: #4a2a00; }
+.tk-money { display: flex; flex-wrap: wrap; align-items: baseline; gap: .6cqw 3cqw; padding-top: 1.4cqw; border-top: .25cqw dashed #6d7d73; }
+.tk-money span { display: inline-flex; align-items: baseline; gap: 1cqw; white-space: nowrap; }
+.tk-money small { font-size: 2.6cqw; font-weight: 900; }
+.tk-money b { font-size: 3.3cqw; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.tk-total { margin-left: auto; }
+.tk-total b { font-size: 4.2cqw; }
+/* 右端の控え: 切り取り線＋アプリの名前（本物の QR・番号は入れない） */
+.tk-stub { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 1.4cqw; padding: 3cqw 1.6cqw 2.6cqw;
+  border-left: .35cqw dashed #6d7d73; background: color-mix(in srgb, var(--bt) 10%, transparent); text-align: center; }
+.tk-brand { writing-mode: vertical-rl; font-size: 3cqw; font-weight: 900; letter-spacing: .2em; color: var(--bt); }
+.tk-pat { width: 12cqw; aspect-ratio: 1; border-radius: 1.4cqw; background:
+  repeating-conic-gradient(from 45deg, var(--bt) 0 25%, transparent 0 50%) 0 0 / 3cqw 3cqw; opacity: .35; }
+.tk-no { font-size: 2.2cqw; font-weight: 800; color: #3a4a41; font-variant-numeric: tabular-nums; }
+.tk-memo { font-size: 1.9cqw; font-weight: 800; color: #6d7d73; }
+.slip .sl-stamp { right: 25%; top: 34%; width: 22cqw; height: 22cqw; font-size: 5cqw; border-width: .8cqw; }
+.slip .sl-stamp b { font-size: 2.6cqw; }
+.slip.is-miss .tk-main { opacity: .7; }
+.slip .sl-est { margin: 3cqw 2px 0; text-align: right; font-size: 12.5px; color: rgba(255,255,255,.7); }
+.slip .sl-est b { margin-left: 4px; color: #fff; font-size: 15px; }
+/* 横向きにすると大きく */
+@media (orientation: landscape) and (max-height: 520px) {
+  .slips-top { padding-top: 6px; }
+  .slip { padding: 0 max(14px, calc((100% - 112vh) / 2)); justify-content: flex-start; overflow-y: auto; }
+  .slips-top { padding-bottom: 2px; }
+  .slip .sl-est { margin-top: 6px; }
+  .slips-note { display: none; }
+}
+
+.sl-stamp { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%;
+  border: 4px solid currentColor; transform: rotate(-14deg); font-weight: 900; letter-spacing: .1em; pointer-events: none; mix-blend-mode: multiply; opacity: .85; }
+.sl-stamp b { letter-spacing: 0; }
 .sl-stamp.hit { color: #e8264f; }
-.sl-stamp.miss { color: rgba(29,38,33,.35); font-size: 20px; }
-.slip.is-miss > :not(.sl-stamp) { filter: saturate(.5); }
-/* 下の端: 切り取り線のような丸い切り欠きと、飾りのバーコード */
-.sl-bar { height: 46px; border-radius: 0 0 16px 16px; background:
-  repeating-linear-gradient(90deg, #1d2621 0 2px, transparent 2px 4px, #1d2621 4px 5px, transparent 5px 9px, #1d2621 9px 12px, transparent 12px 14px) 18px 12px / calc(100% - 36px) 22px no-repeat, #fffdf6;
-  -webkit-mask: radial-gradient(circle 9px at 0 0, transparent 98%, #000) top left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 0, transparent 98%, #000) top right / 51% 100% no-repeat;
-          mask: radial-gradient(circle 9px at 0 0, transparent 98%, #000) top left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 0, transparent 98%, #000) top right / 51% 100% no-repeat; }
-.slip .sl-bar { border-top: 1.5px dashed #d9d3c3; }
+.sl-stamp.miss { color: rgba(23,34,28,.4); }
