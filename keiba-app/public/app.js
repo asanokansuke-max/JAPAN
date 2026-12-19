@@ -1,4 +1,4 @@
-import { expandTicket, ticketLabel, BET_TYPES, entryKey, isDrawFixed, estimatePayout, API_VERSION } from '/lib/bets.js';
+import { expandTicket, ticketLabel, judgeTicket, BET_TYPES, entryKey, isDrawFixed, estimatePayout, API_VERSION } from '/lib/bets.js';
 
 const $app = document.getElementById('app');
 const state = { me: null, info: null, venue: null };
@@ -769,7 +769,9 @@ const tabBtn = (key, label, icon, count) => `<button data-tab="${key}">
   <span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${count ? `<span class="cnt">${count}</span>` : ''}</span>
   <span class="tab-label">${label}</span></button>`;
 
-const oddsAtText = (race) => (race.oddsUpdatedAt ? `${race.oddsKind === 'yoso' ? '予想オッズ' : 'オッズ'} ${fmtDateTime(race.oddsUpdatedAt)}更新` : 'オッズはまだ取得していません');
+// 予想オッズかどうか（結果が出たあとは本当のオッズなので「予想」と出さない）
+const isYoso = (race) => race.oddsKind === 'yoso' && !race.result?.order?.length;
+const oddsAtText = (race) => (race.oddsUpdatedAt ? `${isYoso(race) ? '予想オッズ' : 'オッズ'} ${fmtDateTime(race.oddsUpdatedAt)}更新` : 'オッズはまだ取得していません');
 
 async function renderRace(id, tab) {
   setNav('home');
@@ -817,9 +819,9 @@ async function renderRace(id, tab) {
       <div class="facts">${[race.startTime && `${race.startTime}発走`, race.course, race.headcount && `${race.headcount}頭`, (race.weather || race.baba) && [race.weather, race.baba && `馬場${race.baba}`].filter(Boolean).join('・')].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
       ${race.conditions ? `<div class="sub small">${esc(race.conditions)}</div>` : ''}
       ${videoLinks(race, started)}
-      ${status}
-      ${mine?.tickets?.length ? `<button type="button" class="slip-open" id="slip-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M15 5v12" stroke-dasharray="2 2"/></svg>自分の馬券を見る<b>${mine.tickets.length}枚</b></button>` : ''}
-      ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}
+      <div class="hero-acts">${status}
+      ${slipBtnHtml(mine?.tickets?.length)}
+      ${entries.length && !isDrawFixed(entries) ? '<span class="status predraw">枠順未確定・出走予定馬</span>' : ''}</div>
       ${entries.length && !race.result?.confirmed && !started ? `<div class="odds-bar"><span class="odds-at" id="odds-at">${oddsAtText(race)}</span><button class="odds-refresh" id="odds-refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>オッズ更新</button></div>`
         : race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
     </div>
@@ -849,7 +851,7 @@ async function renderRace(id, tab) {
   show(tab);
 
   // オッズ更新: 書きかけの印・買い目はそのままで、オッズだけ差し替える
-  document.getElementById('slip-open')?.addEventListener('click', () => openSlips(race, mine));
+  bindSlipBtn(data);
   document.getElementById('odds-refresh')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     try {
@@ -1124,7 +1126,7 @@ function paneCard(data, draft, locked) {
   pane.innerHTML = `
     ${entries.length ? `<div class="card entry-card ${fixed ? '' : 'predraw'} ${entries.some((e) => e.odds) ? '' : 'no-odds'}">
       <div class="entry-head">
-        <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b>${race.oddsKind === 'yoso' && entries.some((e) => e.odds) ? '<span class="tag-yoso" title="発売前のnetkeibaの予想オッズ">予想オッズ</span>' : ''}<span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
+        <div><b>${fixed ? '出走' : '出走予定'} ${entries.filter((e) => !e.scratched).length}頭</b>${isYoso(race) && entries.some((e) => e.odds) ? '<span class="tag-yoso" title="発売前のnetkeibaの予想オッズ">予想オッズ</span>' : ''}<span class="legend">${MARK_ORDER.map(mk).join('')}</span></div>
         <div class="seg" role="group" aria-label="並び順">
           <button data-sort="umaban" class="${sortBy === 'umaban' ? 'on' : ''}">馬番順</button>
           <button data-sort="ninki" class="${sortBy === 'ninki' ? 'on' : ''}">人気順</button>
@@ -1265,7 +1267,7 @@ function paneCard(data, draft, locked) {
       markDirty();
       renderTickets();
       saveNow(index == null ? '買い目を追加して保存しました' : '買い目を修正して保存しました');
-    }, race.oddsKind, index);
+    }, isYoso(race) ? 'yoso' : 'live', index);
   }
 
   renderTickets();
@@ -1279,6 +1281,7 @@ function paneCard(data, draft, locked) {
       await withBusy(btn, () => withPopup('保存しています…', () => api(`/api/races/${race.id}/prediction`, { method: 'PUT', body: draft }), done));
       state.savedOnce = true;
       state.savedSnap = snap;
+      syncMine(data, draft);
       state.dirty = draftSnap(draft) !== state.savedSnap;
       updateDock();
       return true;
@@ -2433,6 +2436,36 @@ function slipHtml(t, i, n, race, settled) {
     ${est ? `<p class="sl-est">当たれば 約<b>${est.hitMin === est.hitMax ? yen(est.hitMin) : `${yen(est.hitMin)}〜${yen(est.hitMax)}`}</b></p>` : ''}
   </article>`;
 }
+const slipBtnHtml = (n) => (n ? `<button type="button" class="slip-open" id="slip-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M15 5v12" stroke-dasharray="2 2"/></svg>自分の馬券を見る<b>${n}枚</b></button>` : '');
+// 「自分の馬券を見る」は押したときの最新の自分の予想を開く
+function bindSlipBtn(data) {
+  document.getElementById('slip-open')?.addEventListener('click', () => openSlips(data.race, data.predictions.find((p) => p.user?.id === state.me.id)));
+}
+// 保存したら、画面が持っている自分の予想（馬券ビュー・ボタンの枚数）も新しい買い目にそろえる
+function syncMine(data, draft) {
+  const race = data.race;
+  const payouts = race.result?.confirmed ? race.result.payouts : null;
+  const tickets = draft.tickets.map((t) => {
+    const j = payouts ? judgeTicket(t, payouts) : { points: expandTicket(t).length, invest: expandTicket(t).length * t.amount, ret: 0 };
+    return { ...t, ...j, label: ticketLabel(t) };
+  });
+  let mine = data.predictions.find((p) => p.user?.id === state.me.id);
+  if (!mine) { mine = { key: `${race.id}:${state.me.id}`, user: state.me, reactions: {} }; data.predictions.push(mine); }
+  Object.assign(mine, {
+    marks: { ...draft.marks }, comment: draft.comment, tickets, updatedAt: new Date().toISOString(),
+    invest: tickets.reduce((a, t) => a + t.invest, 0), ret: tickets.reduce((a, t) => a + t.ret, 0), settled: !!payouts && tickets.length > 0,
+  });
+  const acts = document.querySelector('.race-head .hero-acts');
+  if (acts) {
+    document.getElementById('slip-open')?.remove();
+    if (tickets.length) {
+      const st = acts.querySelector('.status:not(.predraw)');
+      const html = slipBtnHtml(tickets.length);
+      if (st) st.insertAdjacentHTML('afterend', html); else acts.insertAdjacentHTML('afterbegin', html);
+      bindSlipBtn(data);
+    }
+  }
+}
 let slipWake = null;
 async function keepScreenOn(on) {
   try {
@@ -2441,6 +2474,8 @@ async function keepScreenOn(on) {
   } catch (e) { /* 対応していない端末 */ }
 }
 function openSlips(race, mine) {
+  // 券面用の角ばったフォント（馬券の画面を開いたときだけ読み込む）
+  if (!document.getElementById('slip-font')) document.head.insertAdjacentHTML('beforeend', '<link id="slip-font" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&display=swap">');
   const tickets = mine?.tickets || [];
   if (!tickets.length) return;
   const settled = !!mine.settled;

@@ -227,7 +227,7 @@ function applyShutuba(id, r) {
       // 出馬表ページのオッズは空のことが多いので、取得済みのオッズ・近5走を消さない
       for (const e of r.entries) {
         const old = file.entries?.find((x) => (e.horseId && x.horseId === e.horseId) || (e.umaban != null && x.umaban === e.umaban && x.name === e.name) || x.name === e.name);
-        if (old && e.odds == null) { e.odds = old.odds; e.ninki = old.ninki; }
+        if (old && (e.odds == null || (r.oddsKind === 'yoso' && core.races[id]?.oddsKind === 'live'))) { e.odds = old.odds; e.ninki = old.ninki; }
         if (old?.past && old.name === e.name) e.past = old.past;
         if (old?.horseId && !e.horseId) e.horseId = old.horseId;
       }
@@ -243,7 +243,9 @@ function applyShutuba(id, r) {
         if (id && !jk[id] && !(miss[id] && age(miss[id]) < 2 * DAY) && !q.includes(id)) q.push(id);
       }
     }
-    const lite = upsertLite(core, { ...r, entriesUpdatedAt: nowIso() });
+    // オッズの種類はオッズAPIで取れていればそちらを優先（出馬表の見出しだけで「予想」に戻さない）
+    const { oddsKind, ...rest } = r;
+    const lite = upsertLite(core, { ...rest, ...(core.races[id]?.oddsKind && core.races[id]?.oddsUpdatedAt ? {} : { oddsKind }), entriesUpdatedAt: nowIso() });
     delete lite.shutubaFailedAt;
     deriveFromEntries(lite, file.entries);
     // 枠順確定前に馬ごとに付けた印を、馬番に付け替える
@@ -274,7 +276,8 @@ export function fetchOdds(id) {
     if (lite) lite.oddsUpdatedAt = nowIso();
     if (!o || !file?.entries || !lite) return;
     const hit = (e) => (oddsKeyOf(e) != null ? o.odds[oddsKeyOf(e)] : null);
-    if (file.entries.some((e) => hit(e)?.odds)) { lite.oddsKind = o.status === 'yoso' || lite.date > todayJst() ? 'yoso' : 'live'; got = true; }
+    // 種類はオッズAPIの status で決める（G1 などは前日発売があり、前日でも本当のオッズが出る）。status が無いときだけ日付で判断
+    if (file.entries.some((e) => hit(e)?.odds)) { lite.oddsKind = o.status ? (o.status === 'yoso' ? 'yoso' : 'live') : lite.date > todayJst() ? 'yoso' : 'live'; got = true; }
     for (const e of file.entries) {
       const x = hit(e);
       // 発売前は 0.0 が返ることがあるので、取れている予想オッズを消さない
