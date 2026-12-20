@@ -281,7 +281,8 @@ test('GAS 版: 枠順確定前に付けた印が、枠順確定後に馬番へ�
 test('GAS 版: レース一覧に未掲載の先の開催は、前の開催から race_id を推測して出走予定馬を拾う', async (t) => {
   const target = '2026-12-26';
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  if (today >= target) return t.skip('テスト用の日付が過ぎています');
+  // 「1週間より先はメインの11Rだけ」を確かめるので、テスト用の日付が1週間以内に入ったら飛ばす
+  if ((Date.parse(target) - Date.parse(today)) / 86400e3 <= 7) return t.skip('テスト用の日付が近づいた（1週間以内）');
   const dist = await build({ quiet: true });
   const env = fakeGoogle();
   const ctx = vm.createContext({ ...env.g });
