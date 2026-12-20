@@ -1497,3 +1497,23 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .tk-face .tk-n i { background: none; border: .25cqw solid currentColor; padding: 0 .8cqw; }
 .tk-face .tk-n.r1 i, .tk-face .tk-n.r2 i, .tk-face .tk-n.r3 i { background: none; color: #17221c; }
 .tk-face .tk-n.in b { background: linear-gradient(transparent 60%, #ffe066 60%); }
+
+/* 買い目をタップすると詳細（…で切れていた中身を全部） */
+.tk-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.t-more { font-style: normal; font-size: 11px; font-weight: 800; color: var(--green); }
+.t-more::after { content: " ▾"; }
+.tk-tap.open .t-more::after { content: " ▴"; }
+.t-detail { display: none; grid-column: 1 / -1; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); cursor: auto; }
+.tk-tap.open .t-detail { display: flex; }
+.tk-tap.open .t-main .one { white-space: normal; overflow-wrap: anywhere; }
+.tk-tap.open .t-names { display: none; }
+.td-kind { font-size: 12px; font-weight: 800; color: var(--muted); }
+.td-col { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
+.td-lab { font-size: 11px; font-weight: 800; text-align: center; padding: 3px 0; border-radius: 8px; background: var(--card); color: var(--muted); white-space: nowrap; }
+.td-horses { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.td-h { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.td-h .uma { flex: none; }
+.td-combos small { display: block; font-size: 11px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+.td-combos > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.td-c { padding: 2px 7px; border-radius: 6px; background: var(--card); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.td-c.hit { background: var(--yellow); color: #3b2f00; }

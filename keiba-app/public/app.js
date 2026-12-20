@@ -1075,6 +1075,33 @@ function ticketOverview(tickets, entries, { draftTicket = null } = {}) {
   </div>`;
 }
 
+// 買い目をタップしたときの詳細（列ごとの馬と、全部の組み合わせ）
+function ticketDetail(t, entries) {
+  const def = BET_TYPES[t.type];
+  const { kind, cols } = slipCols(t);
+  const nameOf = (n) => (def.frame ? `${n}枠` : entries.find((e) => e.umaban === n)?.name || '');
+  const wakuOf = (n) => (def.frame ? n : entries.find((e) => e.umaban === n)?.waku ?? '');
+  const key = (c) => (def.ordered ? c : [...c].sort((a, b) => a - b)).join('-');
+  const hit = new Set((t.hits || []).map((h) => key(h.combo)));
+  const combos = expandTicket(t);
+  const MAX = 120;
+  return `<div class="t-detail">
+    <div class="td-kind">${def.label}・${kind}</div>
+    ${cols.map((c) => `<div class="td-col"><span class="td-lab">${esc(c.label)}</span><div class="td-horses">${c.nums.map((n) => `<span class="td-h"><span class="uma w${wakuOf(n)}">${n}</span><span>${esc(nameOf(n))}</span></span>`).join('')}</div></div>`).join('')}
+    <div class="td-combos"><small>組み合わせ ${combos.length}点${combos.length > MAX ? `（最初の${MAX}点）` : ''}</small>
+      <div>${combos.slice(0, MAX).map((c) => `<span class="td-c ${hit.has(key(c)) ? 'hit' : ''}">${c.join(def.ordered ? '→' : '-')}</span>`).join('')}</div></div>
+  </div>`;
+}
+document.addEventListener('click', (ev) => {
+  const li = ev.target.closest('.tk-tap');
+  if (!li || ev.target.closest('button, a, input, textarea')) return;
+  li.classList.toggle('open');
+  li.setAttribute('aria-expanded', li.classList.contains('open'));
+});
+document.addEventListener('keydown', (ev) => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList?.contains('tk-tap')) { ev.preventDefault(); ev.target.click(); }
+});
+
 const AI_HIDE_KEY = 'keiba-board-hide-ai';
 // 予想の中身をくらべるための文字列（印の順番は関係なし）
 const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount]), String(d.comment || '').trim()]);
@@ -1226,9 +1253,10 @@ function paneCard(data, draft, locked) {
     const ul = document.getElementById('tickets');
     ul.innerHTML = draft.tickets.length ? draft.tickets.map((t, i) => {
       const pts = expandTicket(t).length;
-      return `<li><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
+      return `<li class="tk-tap" tabindex="0" role="button" aria-expanded="false"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
         <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, entries))}</div></div>
-        <span class="t-side"><span class="num">${pts}点×${t.amount}円</span></span>
+        <span class="t-side"><span class="num">${pts}点×${t.amount}円</span><i class="t-more" aria-hidden="true">詳しく</i></span>
+        ${ticketDetail(t, entries)}
         ${(() => { const e = estRange(t, entries); return e ? `<div class="t-est" title="当たったときの払戻の目安"><span>当たれば</span><b>${e.text}</b></div>` : ''; })()}
         ${locked ? '' : `<div class="t-acts"><button class="btn small" data-edit="${i}">修正</button><button class="btn small danger-text" data-del="${i}">削除</button></div>`}</li>`;
     }).join('') : '<li class="empty">まだ買い目がありません。下の「＋ 買い目を追加」から作れます。</li>';
@@ -1617,9 +1645,10 @@ function paneAll(data) {
           : p.tickets.length ? `<b>${yen(p.invest)}</b><small>${p.tickets.reduce((s2, t) => s2 + (t.points || 0), 0)}点</small>` : '<small>買い目なし</small>'}</span>
       </header>
       ${marks.length ? `<ul class="m-marks">${marks.map(([n, m]) => `<li>${mk(m)}${uma(n)}<span class="one">${esc(entryOf(n)?.name || '')}</span>${rankChip(n)}</li>`).join('')}</ul>` : ''}
-      ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="${t.ret > 0 ? 'hit' : ''}"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
+      ${p.tickets.length ? `<ul class="ticket-list">${p.tickets.map((t) => `<li class="tk-tap ${t.ret > 0 ? 'hit' : ''}" tabindex="0" role="button" aria-expanded="false"><span class="bt bt-${t.type}">${BET_TYPES[t.type].label}</span>
         <div class="t-main"><b class="one">${esc(ticketShort(t))}</b><div class="t-names">${esc(ticketNames(t, race.entries || []))}</div></div>
-        <span class="t-side"><span class="num">${t.points}点×${t.amount}円</span>${t.ret > 0 ? `<span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+        <span class="t-side"><span class="num">${t.points}点×${t.amount}円</span>${t.ret > 0 ? `<span class="pay ${payTier(Math.max(...t.hits.map((h) => h.pay)))}">${yen(t.ret)}</span>` : ''}<i class="t-more" aria-hidden="true">詳しく</i></span>
+        ${ticketDetail(t, race.entries || [])}</li>`).join('')}</ul>` : ''}
       ${p.comment ? `<blockquote class="m-comment">${esc(p.comment)}</blockquote>` : ''}
       <footer class="m-foot">${p.key ? reactBar('pred', p.key, p.reactions) : ''}${p.settled && p.tickets.length ? `<button type="button" class="m-share" data-share="${esc(p.key || '')}">画像で共有</button>` : ''}</footer>
     </article>`;
