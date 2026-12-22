@@ -1,4 +1,4 @@
-import { expandTicket, ticketLabel, judgeTicket, BET_TYPES, entryKey, isDrawFixed, estimatePayout, API_VERSION } from '/lib/bets.js';
+import { expandTicket, ticketLabel, judgeTicket, isMulti, BET_TYPES, entryKey, isDrawFixed, estimatePayout, API_VERSION } from '/lib/bets.js';
 
 const $app = document.getElementById('app');
 const state = { me: null, info: null, venue: null };
@@ -789,7 +789,7 @@ async function renderRace(id, tab) {
   const mine = data.predictions.find((p) => p.user.id === state.me.id);
   const draft = {
     marks: { ...(mine?.marks || {}) },
-    tickets: (mine?.tickets || []).map(({ type, mode, kind, axis, cols, amount }) => ({ type, mode, ...(kind ? { kind } : {}), ...(axis ? { axis } : {}), cols, amount })),
+    tickets: (mine?.tickets || []).map(({ type, mode, kind, axis, multi, cols, amount }) => ({ type, mode, ...(kind ? { kind } : {}), ...(axis ? { axis } : {}), ...(multi ? { multi } : {}), cols, amount })),
     comment: mine?.comment || '',
   };
   state.savedOnce = !!mine;
@@ -1024,7 +1024,7 @@ function ticketShort(t) {
   const def = BET_TYPES[t.type];
   const j = (c) => c.join(',');
   if (t.mode === 'box') return `BOX ${j(t.cols[0] || [])}`;
-  if (t.kind === 'nagashi') return `軸${t.cols.slice(0, t.axis || 1).map((c) => c[0]).join(def.ordered ? '→' : ',')} → ${j(t.cols.at(-1) || [])}`;
+  if (t.kind === 'nagashi') return `${isMulti(t) ? 'マルチ ' : ''}軸${t.cols.slice(0, t.axis || 1).map((c) => c[0]).join(def.ordered && !isMulti(t) ? '→' : ',')} → ${j(t.cols.at(-1) || [])}`;
   if (t.cols.every((c) => c.length === 1)) return t.cols.map((c) => c[0]).join(def.ordered ? '→' : '-');
   return t.cols.map(j).join(' / ');
 }
@@ -1034,7 +1034,7 @@ function ticketNames(t, entries) {
   if (BET_TYPES[t.type]?.frame) return '';
   const name = (n) => `${n}${entries.find((e) => e.umaban === n)?.name || ''}`;
   if (t.kind === 'nagashi') {
-    const axis = t.cols.slice(0, t.axis || 1).map((c) => name(c[0])).join(BET_TYPES[t.type]?.ordered ? '→' : '・');
+    const axis = t.cols.slice(0, t.axis || 1).map((c) => name(c[0])).join(BET_TYPES[t.type]?.ordered && !isMulti(t) ? '→' : '・');
     const text = `軸 ${axis} → 相手 ${(t.cols.at(-1) || []).map(name).join('・')}`;
     return text.length > 120 ? `${text.slice(0, 120)}…` : text;
   }
@@ -1104,7 +1104,7 @@ document.addEventListener('keydown', (ev) => {
 
 const AI_HIDE_KEY = 'keiba-board-hide-ai';
 // 予想の中身をくらべるための文字列（印の順番は関係なし）
-const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount]), String(d.comment || '').trim()]);
+const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount, !!t.multi]), String(d.comment || '').trim()]);
 function paneCard(data, draft, locked) {
   const { race, markSummary } = data;
   const entries = race.entries || [];
@@ -1336,7 +1336,7 @@ const METHODS = {
 };
 
 function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
-  const w = { step: 0, type: null, method: null, sel: { p0: [], p1: [], p2: [], axis: [], partners: [], box: [] }, amount: 100, cart: false };
+  const w = { step: 0, type: null, method: null, sel: { p0: [], p1: [], p2: [], axis: [], partners: [], box: [] }, amount: 100, cart: false, multi: false };
   const editing = editIndex != null ? draft.tickets[editIndex] : null;
   // ほかの買い目（修正中のものは除く）
   const others = draft.tickets.filter((_, i) => i !== editIndex);
@@ -1353,7 +1353,9 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
 
   const def = () => BET_TYPES[w.type];
   const posName = (i) => (def().ordered ? `${i + 1}着` : `${i + 1}頭目`);
-  const maxAxis = () => (def().picks === 3 && !def().ordered ? 2 : 1);
+  const maxAxis = () => (def().picks === 3 && (!def().ordered || w.multi) ? 2 : 1);
+  // マルチ: 馬単・3連単のながし（古い GAS は保存できないので出さない）
+  const canMulti = () => !!(w.type && def().ordered && def().picks > 1 && w.method === 'nagashi' && (state.info?.apiVersion || 0) >= 7);
 
   // 今の券種と方式で必要なステップ
   function steps() {
@@ -1365,7 +1367,7 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
       list.push({ id: 'method', label: '方式' });
       if (w.method === 'normal') for (let i = 0; i < k; i++) list.push({ id: `p${i}`, label: posName(i), multi: false });
       if (w.method === 'formation') for (let i = 0; i < k; i++) list.push({ id: `p${i}`, label: posName(i), multi: true });
-      if (w.method === 'nagashi') list.push({ id: 'axis', label: def().ordered ? '1着(軸)' : '軸', multi: maxAxis() > 1, max: maxAxis() }, { id: 'partners', label: '相手', multi: true });
+      if (w.method === 'nagashi') list.push({ id: 'axis', label: def().ordered && !w.multi ? '1着(軸)' : '軸', multi: maxAxis() > 1, max: maxAxis() }, { id: 'partners', label: '相手', multi: true });
       if (w.method === 'box') list.push({ id: 'box', label: '馬', multi: true });
       if (!w.method) list.push({ id: 'dummy', label: '馬' });
     }
@@ -1383,7 +1385,7 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
     else if (w.method === 'nagashi') {
       const a = S.axis;
       const cols = k === 2 ? [[a[0]], S.partners] : a.length === 2 ? [[a[0]], [a[1]], S.partners] : [[a[0]], S.partners, S.partners];
-      t = { mode: 'form', kind: 'nagashi', axis: a.length, cols };
+      t = { mode: 'form', kind: 'nagashi', axis: a.length, cols, ...(w.multi && canMulti() ? { multi: true } : {}) };
     } else if (w.method) t = { mode: 'form', kind: w.method, cols: [S.p0, S.p1, S.p2].slice(0, k) };
     else return null;
     if (t.cols.some((c) => !c.length || c.includes(undefined))) return { ...t, type: w.type, amount: w.amount, points: 0 };
@@ -1400,7 +1402,7 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
     const c = t.cols.map((x) => [...x]);
     if (def().picks === 1) w.sel.p0 = c[0];
     else if (t.mode === 'box') { w.method = 'box'; w.sel.box = c[0]; }
-    else if (t.kind === 'nagashi') { w.method = 'nagashi'; w.sel.axis = c.slice(0, t.axis || 1).map((x) => x[0]); w.sel.partners = c.at(-1); }
+    else if (t.kind === 'nagashi') { w.method = 'nagashi'; w.multi = !!t.multi; w.sel.axis = c.slice(0, t.axis || 1).map((x) => x[0]); w.sel.partners = c.at(-1); }
     else if (t.kind === 'normal' || (!t.kind && c.every((x) => x.length === 1))) { w.method = 'normal'; c.forEach((x, i) => { w.sel[`p${i}`] = x; }); }
     else { w.method = 'formation'; c.forEach((x, i) => { w.sel[`p${i}`] = x; }); }
     w.step = steps().length - 1;
@@ -1447,7 +1449,7 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
       const opts = Object.entries(METHODS);
       body = `<p class="w-q">${def().label}の買い方を選んでください</p>
         <div class="methods">${opts.map(([k, m]) => `<button data-method="${k}" class="method ${w.method === k ? 'on' : ''}" aria-pressed="${w.method === k}">
-          <b>${m.label}</b><small>${k === 'nagashi' ? (def().ordered ? '1着を軸に相手へ' : `軸${maxAxis() > 1 ? '1〜2頭' : '1頭'}から相手へ`) : m.hint}</small></button>`).join('')}</div>
+          <b>${m.label}</b><small>${k === 'nagashi' ? (def().ordered ? `1着を軸に相手へ${(state.info?.apiVersion || 0) >= 7 ? '（マルチも可）' : ''}` : `軸${maxAxis() > 1 ? '1〜2頭' : '1頭'}から相手へ`) : m.hint}</small></button>`).join('')}</div>
         <button type="button" class="help-link" data-help="ways">？ 買い方のちがい</button>`;
     } else if (st.id === 'amount') {
       const names = ticketNames(t, entries);
@@ -1474,11 +1476,17 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
       const sel = w.sel[st.id];
       const ng = blocked(st.id);
       const marked = rows().filter((r) => r.mark && !ng.includes(r.n));
-      const q = st.id === 'axis' ? `軸にする馬を選んでください${st.max > 1 ? '（1〜2頭）' : ''}`
+      const q = st.id === 'axis' ? `${w.multi ? '' : def().ordered ? '1着の' : ''}軸にする馬を選んでください${st.max > 1 ? '（1〜2頭）' : ''}`
         : st.id === 'partners' ? '相手の馬を選んでください（複数可）'
           : st.id === 'box' ? `ボックスにする${def().frame ? '枠' : '馬'}を選んでください（${def().frame ? 1 : def().picks}頭以上）`
             : `${st.label}の${def().frame ? '枠' : '馬'}を選んでください${st.multi ? '（複数可）' : ''}`;
-      body = `<div class="w-qrow"><p class="w-q">${q}</p>
+      const multiRow = (st.id === 'axis' || st.id === 'partners') && canMulti()
+        ? `<button type="button" class="w-multi ${w.multi ? 'on' : ''}" id="w-multi" role="switch" aria-checked="${w.multi}">
+            <span class="sw" aria-hidden="true"></span>
+            <span class="wm-text"><b>マルチ</b><small>${w.multi ? '軸がどの着順でも当たります' : `オフ: 軸は${def().picks === 3 && w.sel.axis.length === 2 ? '1着・2着' : '1着'}に固定`}</small></span>
+            <span class="wm-x">${def().picks === 2 ? '点数×2' : w.sel.axis.length === 2 ? '点数×6' : '点数×3'}</span></button>`
+        : '';
+      body = `${multiRow}<div class="w-qrow"><p class="w-q">${q}</p>
           ${st.multi && marked.length ? `<button class="btn small" id="w-marks">印の馬</button>` : ''}
           ${st.multi && st.id !== 'axis' ? `<button class="btn small" id="w-all">${sel.length ? '解除' : '全部'}</button>` : ''}</div>
         <div class="pick-list">${rows().map((r) => {
@@ -1535,12 +1543,18 @@ function openWizard(entries, draft, onAdd, oddsKind, editIndex = null) {
     };
     box.querySelectorAll('[data-type]').forEach((b) => {
       b.onclick = () => {
-        if (w.type !== b.dataset.type) { w.type = b.dataset.type; w.method = BET_TYPES[w.type].picks === 1 ? null : w.method; Object.keys(w.sel).forEach((k) => { w.sel[k] = []; }); }
+        if (w.type !== b.dataset.type) { w.type = b.dataset.type; w.multi = false; w.method = BET_TYPES[w.type].picks === 1 ? null : w.method; Object.keys(w.sel).forEach((k) => { w.sel[k] = []; }); }
         render();
       };
     });
     box.querySelectorAll('[data-method]').forEach((b) => {
-      b.onclick = () => { if (w.method !== b.dataset.method) { w.method = b.dataset.method; Object.keys(w.sel).forEach((k) => { w.sel[k] = []; }); } render(); };
+      b.onclick = () => { if (w.method !== b.dataset.method) { w.method = b.dataset.method; w.multi = false; Object.keys(w.sel).forEach((k) => { w.sel[k] = []; }); } render(); };
+    });
+    box.querySelector('#w-multi')?.addEventListener('click', () => {
+      w.multi = !w.multi;
+      // マルチをやめたら、3連単の軸は1頭まで（1着固定）
+      if (!w.multi && w.sel.axis.length > maxAxis()) w.sel.axis = w.sel.axis.slice(0, maxAxis());
+      render();
     });
     box.querySelectorAll('.pick-row').forEach((b) => {
       b.onclick = () => {
@@ -2409,7 +2423,8 @@ function slipCols(t) {
   if (t.mode === 'box') return { kind: 'ボックス', cols: [{ label: def.frame ? '枠' : '馬番', nums: t.cols[0] || [] }] };
   if (t.kind === 'nagashi') {
     const ax = t.axis || 1;
-    return { kind: 'ながし', cols: [...t.cols.slice(0, ax).map((c, i) => ({ label: def.ordered ? `${i + 1}着` : ax > 1 ? `軸${i + 1}` : '軸', nums: c })), { label: '相手', nums: t.cols.at(-1) || [] }] };
+    const m = isMulti(t);
+    return { kind: m ? 'ながしマルチ' : 'ながし', cols: [...t.cols.slice(0, ax).map((c, i) => ({ label: def.ordered && !m ? `${i + 1}着` : ax > 1 ? `軸${i + 1}` : '軸', nums: c })), { label: '相手', nums: t.cols.at(-1) || [] }] };
   }
   const single = t.cols.every((c) => c.length === 1);
   const lab = (i) => (k === 1 ? (def.frame ? '枠' : '馬番') : def.ordered ? `${i + 1}着` : `${i + 1}頭目`);

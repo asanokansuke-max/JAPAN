@@ -2,7 +2,7 @@
 
 // サーバー（GAS）側の機能の版。サーバーの API を増やしたら 1 つ上げる。
 // 画面側は /api/me の apiVersion がこれより小さければ「GAS の更新が必要」と出す。
-export const API_VERSION = 6;
+export const API_VERSION = 7;
 
 export const BET_TYPES = {
   tansho:     { label: '単勝',  picks: 1, ordered: true },
@@ -49,7 +49,13 @@ function combinations(arr, k) {
  * ticket = { type, mode: 'form' | 'box', cols: [[1,2],[3],[4,5]], amount }
  *  - form: 1列目×2列目×3列目（フォーメーション。1頭ずつなら通常、軸1頭なら流し）
  *  - box : cols[0] の馬のボックス
+ *  - multi: true（馬単・3連単のながし）: 軸がどの着順でも当たるように、組み合わせの並べ替えも全部買う
  */
+/** マルチが効く買い目か（馬単・3連単のながしだけ） */
+export function isMulti(t) {
+  return !!(t?.multi && t.mode !== 'box' && t.kind === 'nagashi' && BET_TYPES[t.type]?.ordered && BET_TYPES[t.type].picks > 1);
+}
+
 export function expandTicket(ticket) {
   const def = BET_TYPES[ticket.type];
   if (!def) return [];
@@ -70,6 +76,7 @@ export function expandTicket(ticket) {
       raw = next;
     }
     raw = raw.filter((c) => def.frame || new Set(c).size === c.length);
+    if (isMulti(ticket)) raw = raw.flatMap((c) => permutations(c, c.length));
   }
   for (const c of raw) {
     if (c.some((n) => !Number.isInteger(n) || n < 1 || n > 18)) continue;
@@ -92,6 +99,7 @@ export function normalizeTicket(t) {
   // 画面での買い方（表示用）。ながしは軸の頭数も持つ
   if (['normal', 'nagashi', 'formation', 'box'].includes(t.kind)) ticket.kind = t.kind;
   if (ticket.kind === 'nagashi') ticket.axis = t.axis === 2 ? 2 : 1;
+  if (t.multi && isMulti({ ...ticket, multi: true })) ticket.multi = true;
   const points = expandTicket(ticket).length;
   if (points === 0) throw new Error(`${def.label}の買い目が組めません（馬の選び方を確認してください）`);
   if (points > 1000) throw new Error('1つの買い目は1000点までです');
@@ -127,7 +135,7 @@ export function ticketLabel(t) {
   if (t.mode === 'box') return `${def.label} ボックス ${fmt(t.cols[0] || [])}`;
   if (t.kind === 'nagashi') {
     const axis = t.cols.slice(0, t.axis || 1).map((c) => c[0]);
-    return `${def.label} ながし 軸${axis.join(def.ordered ? '→' : ',')} 相手${fmt(t.cols.at(-1) || [])}`;
+    return `${def.label} ながし${isMulti(t) ? 'マルチ' : ''} 軸${axis.join(isMulti(t) ? ',' : def.ordered ? '→' : ',')} 相手${fmt(t.cols.at(-1) || [])}`;
   }
   if (t.cols.every((c) => c.length === 1)) return `${def.label} ${t.cols.map((c) => c[0]).join(def.ordered ? '→' : '-')}`;
   return `${def.label} フォーメーション ${t.cols.map(fmt).join(' / ')}`;

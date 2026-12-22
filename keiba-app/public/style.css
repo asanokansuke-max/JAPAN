@@ -1517,3 +1517,15 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .td-combos > div { display: flex; flex-wrap: wrap; gap: 4px; }
 .td-c { padding: 2px 7px; border-radius: 6px; background: var(--card); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .td-c.hit { background: var(--yellow); color: #3b2f00; }
+
+/* 買い目ウィザード: マルチのスイッチ */
+.w-multi { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.w-multi.on { border-color: var(--green); background: color-mix(in srgb, var(--green) 8%, var(--card)); }
+.w-multi .sw { flex: none; position: relative; width: 44px; height: 26px; border-radius: 99px; background: var(--line); transition: background .15s; }
+.w-multi .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.w-multi.on .sw { background: var(--green); }
+.w-multi.on .sw::after { transform: translateX(18px); }
+.wm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wm-text b { font-size: 15px; }
+.wm-text small { font-size: 12px; color: var(--muted); font-weight: 700; }
+.wm-x { flex: none; font-size: 12px; font-weight: 800; color: var(--pink); white-space: nowrap; }

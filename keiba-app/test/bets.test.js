@@ -207,3 +207,20 @@ test('穴馬・称号・得意苦手・AI予想・リアクション', async () 
   assert.deepEqual(obj.reactions, {});
   assert.throws(() => toggleReaction(obj, '💩', 'u1'));
 });
+
+test('マルチ（馬単・3連単のながし）', () => {
+  // 馬単 軸1 相手2,3 マルチ = 1→2,1→3,2→1,3→1
+  const u = normalizeTicket({ type: 'umatan', mode: 'form', kind: 'nagashi', axis: 1, multi: true, cols: [[1], [2, 3]], amount: 100 });
+  assert.equal(u.multi, true);
+  assert.equal(u.points, 4);
+  assert.equal(judgeTicket(u, { umatan: [{ combo: [3, 1], pay: 1500 }] }).ret, 1500);
+  assert.match(ticketLabel(u), /馬単 ながしマルチ 軸1 相手2,3/);
+  // 3連単 1頭軸マルチ 相手4頭 = 4P2(12) × 3 = 36点
+  assert.equal(normalizeTicket({ type: 'sanrentan', mode: 'form', kind: 'nagashi', axis: 1, multi: true, cols: [[1], [2, 3, 4, 5], [2, 3, 4, 5]], amount: 100 }).points, 36);
+  // 3連単 2頭軸マルチ 相手3頭 = 3 × 6 = 18点
+  assert.equal(normalizeTicket({ type: 'sanrentan', mode: 'form', kind: 'nagashi', axis: 2, multi: true, cols: [[1], [2], [3, 4, 5]], amount: 100 }).points, 18);
+  // 順番の無い券種・ながし以外ではマルチは付かない
+  const r = normalizeTicket({ type: 'sanrenpuku', mode: 'form', kind: 'nagashi', axis: 1, multi: true, cols: [[1], [2, 3], [2, 3]], amount: 100 });
+  assert.equal(r.multi, undefined);
+  assert.equal(r.points, 1);
+});

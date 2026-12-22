@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { build } from '../gas/build.mjs';
+import { FakeDate } from './clock.js';
 
 const fx = (f) => fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 const signed = (buf) => Array.from(new Int8Array(buf.buffer, buf.byteOffset, buf.length));
@@ -58,6 +59,7 @@ export function fakeGoogle() {
     return null;
   };
   const g = {
+    Date: FakeDate,
     console: { log() {}, error() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => props.set(k, String(v)) }) },
     CacheService: {
