@@ -2,7 +2,7 @@
 
 // サーバー（GAS）側の機能の版。サーバーの API を増やしたら 1 つ上げる。
 // 画面側は /api/me の apiVersion がこれより小さければ「GAS の更新が必要」と出す。
-export const API_VERSION = 7;
+export const API_VERSION = 8;
 
 export const BET_TYPES = {
   tansho:     { label: '単勝',  picks: 1, ordered: true },
@@ -14,6 +14,9 @@ export const BET_TYPES = {
   sanrenpuku: { label: '3連複', picks: 3, ordered: false },
   sanrentan:  { label: '3連単', picks: 3, ordered: true },
 };
+
+/** 予想の自信度（1〜5。無ければ null） */
+export const normalizeConfidence = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null; };
 
 export const MARKS = ['◎', '○', '▲', '△', '☆', '✓'];
 // ◎○▲ は1頭ずつ、それ以外は何頭でも

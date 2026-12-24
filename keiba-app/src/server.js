@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { config } from './config.js';
 import { load, flush, getDb, save, newId, secret } from './store.js';
-import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from './bets.js';
+import { normalizeTicket, normalizeConfidence, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from './bets.js';
 import { judgePrediction, ranking, recentHits, titlesFor } from './stats.js';
 import { toggleReaction, reactionView } from './social.js';
 import * as scheduler from './scheduler.js';
@@ -138,7 +138,7 @@ app.get('/api/races/:id', auth, (req, res) => {
     const j = judgePrediction({ ...p, marks }, race);
     return {
       key: `${p.raceId}:${p.userId}`, reactions: reactionView(p.reactions, db.users, req.user.id),
-      user: publicUser(db.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
+      user: publicUser(db.users[p.userId]), marks, comment: p.comment, confidence: p.confidence || null, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
   });
@@ -188,11 +188,12 @@ app.put('/api/races/:id/prediction', auth, wrap((req, res) => {
   const tickets = (req.body.tickets || []).slice(0, 50).map(normalizeTicket);
   if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) throw new Error('買い目は枠順が決まってから作れます');
   const comment = String(req.body.comment || '').slice(0, 1000);
+  const confidence = normalizeConfidence(req.body.confidence);
   const key = `${race.id}:${req.user.id}`;
   if (!Object.keys(marks).length && !tickets.length && !comment.trim()) {
     delete db.predictions[key];
   } else {
-    db.predictions[key] = { raceId: race.id, userId: req.user.id, marks, tickets, comment, updatedAt: new Date().toISOString(), ...(db.predictions[key]?.reactions ? { reactions: db.predictions[key].reactions } : {}) };
+    db.predictions[key] = { raceId: race.id, userId: req.user.id, marks, tickets, comment, ...(confidence ? { confidence } : {}), updatedAt: new Date().toISOString(), ...(db.predictions[key]?.reactions ? { reactions: db.predictions[key].reactions } : {}) };
   }
   save();
   res.json({ ok: true });

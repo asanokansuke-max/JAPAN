@@ -1,7 +1,7 @@
 // プレビュー用: サーバーの API をブラウザ内で再現する（デモデータ・保存はページ内だけ）
 import { API_VERSION } from '../src/bets.js';
 import { todayJst } from '../src/time.js';
-import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
+import { BET_TYPES, MARKS, UNIQUE_MARKS, normalizeTicket, normalizeConfidence, ticketLabel, isDrawFixed, migrateMarks } from '../src/bets.js';
 import { judgePrediction, ranking, recentHits, titlesFor } from '../src/stats.js';
 import { toggleReaction, reactionView } from '../src/social.js';
 import { makeDemoData } from '../src/demo-data.js';
@@ -67,7 +67,7 @@ function routeApi(method, path, body) {
     return { data: {
       race: { ...race, sourceUrl: `https://race.netkeiba.com/race/shutuba.html?race_id=${race.id}` },
       started: started(race), hiddenCount: all.length - visible.length, markSummary,
-      predictions: visible.map((x) => { const marks = migrateMarks(x.marks, race.entries); const j = judgePrediction({ ...x, marks }, race); return { key: `${x.raceId}:${x.userId}`, reactions: reactionView(x.reactions, db.users, me.id), user: pub(db.users[x.userId]), marks, comment: x.comment, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
+      predictions: visible.map((x) => { const marks = migrateMarks(x.marks, race.entries); const j = judgePrediction({ ...x, marks }, race); return { key: `${x.raceId}:${x.userId}`, reactions: reactionView(x.reactions, db.users, me.id), user: pub(db.users[x.userId]), marks, comment: x.comment, confidence: x.confidence || null, updatedAt: x.updatedAt, tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled }; }),
       comments: db.comments.filter((c) => c.raceId === race.id).map((c) => ({ ...c, reactions: reactionView(c.reactions, db.users, me.id), user: pub(db.users[c.userId]) })),
       sameDay: Object.values(db.races).filter((r) => r.date === race.date).map((r) => ({ id: r.id, venue: r.venue, raceNo: r.raceNo })),
     } };
@@ -79,7 +79,7 @@ function routeApi(method, path, body) {
     try {
       const tickets = (body.tickets || []).map(normalizeTicket);
       if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) return err(400, '買い目は枠順が決まってから作れます');
-      db.predictions[`${race.id}:${me.id}`] = { raceId: race.id, userId: me.id, marks: body.marks || {}, tickets, comment: body.comment || '', updatedAt: new Date().toISOString() };
+      db.predictions[`${race.id}:${me.id}`] = { raceId: race.id, userId: me.id, marks: body.marks || {}, tickets, comment: body.comment || '', ...(normalizeConfidence(body.confidence) ? { confidence: normalizeConfidence(body.confidence) } : {}), updatedAt: new Date().toISOString() };
     } catch (e) { return err(400, e.message); }
     return { data: { ok: true } };
   }

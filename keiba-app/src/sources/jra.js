@@ -182,3 +182,80 @@ export function parseJraResult(html) {
   }
   return { order, payouts, confirmed: order.length > 0 && Object.keys(payouts).length > 0 };
 }
+
+// ---------- JRA「過去のGⅠ成績」（/datafile/seiseki/g1/<コード>/result/<コード><年>.html） ----------
+// G1 ごとのページのコード。netkeiba のレース名から引く（古い名前・略し方も拾う）
+export const JRA_G1_CODES = [
+  ['arima', /有馬記念/], ['hopeful', /ホープフル/], ['afs', /朝日杯/], ['hjf', /阪神ジュベナイル|阪神JF/],
+  ['jcd', /チャンピオンズC|チャンピオンズカップ|ジャパンCダート|ジャパンカップダート/], ['jc', /ジャパンC|ジャパンカップ/],
+  ['mile', /マイルCS|マイルチャンピオンシップ/], ['eliza', /エリザベス女王杯/], ['akiten', /天皇賞.?秋/], ['kikka', /菊花賞/],
+  ['shuka', /秋華賞/], ['sprint', /スプリンターズ/], ['takara', /宝塚記念/], ['yasuda', /安田記念/], ['derby', /日本ダービー|東京優駿/],
+  ['oaks', /オークス|優駿牝馬/], ['victoria', /ヴィクトリアマイル/], ['nmc', /NHKマイル/], ['haruten', /天皇賞.?春/],
+  ['satsuki', /皐月賞/], ['ouka', /桜花賞/], ['osaka', /大阪杯/], ['takamatsu', /高松宮記念/], ['feb', /フェブラリー/],
+  ['daishogai', /中山大障害/], ['ngj', /中山グランドジャンプ|中山GJ/],
+];
+export const jraG1Code = (name) => (JRA_G1_CODES.find(([, re]) => re.test(name || '')) || [])[0] || null;
+export const jraG1Url = (code, year) => `${JRA_BASE}/datafile/seiseki/g1/${code}/result/${code}${year}.html`;
+
+/**
+ * 過去のGⅠの結果ページを読む。年によってページの作りが違うので、見出しの名前で列を探す。
+ * 返り値 { date, rows: [{ rank, waku, umaban, name, sexAge, ninki, last3f, corner }] }（読めなければ rows は空）
+ * corner は4コーナーの通過順（2018年以降のページだけ）
+ */
+export function parseJraG1Past(html) {
+  const $ = cheerio.load(html || '');
+  const text = clean($('body').text());
+  const dm = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(text);
+  const date = dm ? `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}` : null;
+  let rows = [];
+  $('table').each((_, table) => {
+    if (rows.length) return;
+    const $t = $(table);
+    // 見出しの行（「着順」がある行）。入れ子の表は除く
+    const $head = $t.find('tr').filter((__, tr) => $(tr).closest('table')[0] === table && /着順/.test(clean($(tr).children('th, td').first().text()))).first();
+    if (!$head.length) return;
+    const col = {};
+    let i = 0;
+    $head.children('th, td').each((__, c) => {
+      const label = clean($(c).text()).replace(/\s/g, '');
+      const span = Number($(c).attr('colspan')) || 1;
+      if (/^着順/.test(label)) col.rank = i;
+      else if (label === '枠') col.waku = i;
+      else if (label === '馬番') col.umaban = i;
+      else if (label === '馬名') col.name = i;
+      else if (label === '性齢') col.sexAge = i;
+      else if (/人気/.test(label)) col.ninki = i;
+      else if (/上り/.test(label)) col.last3f = i;
+      else if (/コーナー/.test(label)) col.corner = i;
+      i += span;
+    });
+    if (col.rank == null || col.umaban == null) return;
+    const out = [];
+    $t.find('tr').each((__, tr) => {
+      if ($(tr).closest('table')[0] !== table || tr === $head[0]) return;
+      const cells = [];
+      $(tr).children('td').each((___, td) => { const span = Number($(td).attr('colspan')) || 1; for (let k = 0; k < span; k++) cells.push($(td)); });
+      const at = (k) => (k == null ? null : cells[k]);
+      const umaban = num(clean(at(col.umaban)?.text()));
+      if (!umaban) return;
+      const rankText = clean(at(col.rank)?.text());
+      const wakuCell = at(col.waku);
+      const wm = /(\d)/.exec(wakuCell?.find('img').attr('alt') || '') || /(\d)/.exec(clean(wakuCell?.text()));
+      const $name = at(col.name)?.clone();
+      $name?.find('.icon, img').remove();
+      const corners = col.corner != null ? at(col.corner)?.find('li').map((____, li) => num(clean($(li).text()))).get().filter(Boolean) : [];
+      out.push({
+        rank: /^\d+$/.test(rankText) ? Number(rankText) : null,
+        waku: wm ? Number(wm[1]) : null,
+        umaban,
+        name: clean($name?.text()),
+        sexAge: half(clean(at(col.sexAge)?.text())),
+        ninki: num(clean(at(col.ninki)?.text())),
+        last3f: clean(at(col.last3f)?.text()) || '',
+        corner: corners?.length ? corners.at(-1) : null,
+      });
+    });
+    rows = out;
+  });
+  return { date, rows };
+}

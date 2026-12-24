@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, parseJraResult } from '../src/sources/jra.js';
+import { parseJraG1Past, jraG1Code, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, parseJraResult } from '../src/sources/jra.js';
 
 const sjis = (f) => new TextDecoder('shift_jis').decode(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 
@@ -68,4 +68,20 @@ test('JRA レース結果: 着順と払戻を netkeiba と同じ形で読む', (
   assert.deepEqual(r.payouts.umatan, [{ combo: [10, 9], pay: 2340, ninki: 7 }]);
   assert.deepEqual(r.payouts.sanrenpuku, [{ combo: [9, 10, 16], pay: 11370, ninki: 31 }]);
   assert.equal(parseJraResult('<html></html>').confirmed, false);
+});
+
+test('JRA 過去のGⅠ成績: 年によって形が違うページから着順・枠・性齢・人気・4角を読む', () => {
+  const a = parseJraG1Past(sjis('jra_g1_arima2025.html'));
+  assert.equal(a.date, '2025-12-28');
+  assert.equal(a.rows.length, 16);
+  assert.deepEqual(a.rows[0], { rank: 1, waku: 2, umaban: 4, name: 'ミュージアムマイル', sexAge: '牡3', ninki: 3, last3f: '34.6', corner: 11 });
+  assert.equal(a.rows[1].name, 'コスモキュランダ', 'ブリンカーの印は名前に入れない');
+  const b = parseJraG1Past(sjis('jra_g1_arima2017.html'));
+  assert.equal(b.rows[0].name, 'キタサンブラック');
+  assert.equal(b.rows[0].waku, 1);
+  assert.equal(b.rows[0].corner, null);
+  const c = parseJraG1Past(sjis('jra_g1_arima2016.html'));
+  assert.equal(c.date, '2016-12-25');
+  assert.deepEqual([c.rows[0].rank, c.rows[0].waku, c.rows[0].umaban, c.rows[0].name, c.rows[0].ninki], [1, 6, 11, 'サトノダイヤモンド', 1]);
+  assert.deepEqual(['有馬記念', 'ジャパンC', '天皇賞(秋)', '朝日杯FS', '阪神JF', 'ターコイズS'].map(jraG1Code), ['arima', 'jc', 'akiten', 'afs', 'hjf', null]);
 });

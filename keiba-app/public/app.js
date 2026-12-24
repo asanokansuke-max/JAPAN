@@ -763,6 +763,7 @@ const TAB_ICONS = {
   card: '<path d="M4 5h16M4 10h16M4 15h16M4 20h10"/>',
   all: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c3 .2 5 2.5 5 5.8"/>',
   result: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8.5 20.5h7"/>',
+  data: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   talk: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/>',
 };
 const tabBtn = (key, label, icon, count) => `<button data-tab="${key}">
@@ -791,6 +792,7 @@ async function renderRace(id, tab) {
     marks: { ...(mine?.marks || {}) },
     tickets: (mine?.tickets || []).map(({ type, mode, kind, axis, multi, cols, amount }) => ({ type, mode, ...(kind ? { kind } : {}), ...(axis ? { axis } : {}), ...(multi ? { multi } : {}), cols, amount })),
     comment: mine?.comment || '',
+    confidence: mine?.confidence || null,
   };
   state.savedOnce = !!mine;
   // 保存済みの中身（印を付けて外しただけなら「未保存」にしない）
@@ -825,8 +827,9 @@ async function renderRace(id, tab) {
       ${entries.length && !race.result?.confirmed && !started ? `<div class="odds-bar"><span class="odds-at" id="odds-at">${oddsAtText(race)}</span><button class="odds-refresh" id="odds-refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>オッズ更新</button></div>`
         : race.oddsUpdatedAt && !race.result?.confirmed ? `<span class="odds-at">オッズ ${fmtDateTime(race.oddsUpdatedAt)}更新</span>` : ''}
     </div>
-    <div class="tabs" id="tabs" style="--n:${race.result?.order?.length ? 4 : 3}">
+    <div class="tabs" id="tabs" style="--n:${3 + (race.result?.order?.length ? 1 : 0) + (entries.length ? 1 : 0)}">
       ${tabBtn('card', '出馬表', TAB_ICONS.card)}
+      ${entries.length ? tabBtn('data', 'データ', TAB_ICONS.data) : ''}
       ${tabBtn('all', 'みんな', TAB_ICONS.all, data.predictions.length + data.hiddenCount)}
       ${race.result?.order?.length ? tabBtn('result', '結果', TAB_ICONS.result) : ''}
       ${tabBtn('talk', 'コメント', TAB_ICONS.talk, data.comments.length)}
@@ -836,6 +839,7 @@ async function renderRace(id, tab) {
   const panes = {
     card: () => paneCard(data, draft, locked),
     all: () => paneAll(data),
+    data: () => paneData(data),
     result: () => paneResult(data),
     talk: () => paneTalk(data),
   };
@@ -1102,9 +1106,13 @@ document.addEventListener('keydown', (ev) => {
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList?.contains('tk-tap')) { ev.preventDefault(); ev.target.click(); }
 });
 
+// 予想の自信度（★1〜5）
+const CONF_NOTE = { 1: '遊びで', 2: 'ちょっと自信', 3: 'まあまあ自信', 4: 'かなり自信', 5: '鉄板！' };
+const confStars = (n) => `${'★'.repeat(n)}${'☆'.repeat(5 - n)}`;
+
 const AI_HIDE_KEY = 'keiba-board-hide-ai';
 // 予想の中身をくらべるための文字列（印の順番は関係なし）
-const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount, !!t.multi]), String(d.comment || '').trim()]);
+const draftSnap = (d) => JSON.stringify([Object.entries(d.marks || {}).sort(), (d.tickets || []).map((t) => [t.type, t.mode, t.cols, t.amount, !!t.multi]), String(d.comment || '').trim(), d.confidence || null]);
 function paneCard(data, draft, locked) {
   const { race, markSummary } = data;
   const entries = race.entries || [];
@@ -1169,6 +1177,7 @@ function paneCard(data, draft, locked) {
       <div id="ticket-ov"></div>
       <ul class="ticket-list" id="tickets"></ul>
       ${locked ? '' : '<div id="builder"></div>'}
+      ${(state.info?.apiVersion || 0) >= 8 ? `<div class="conf-field"><span>自信度</span><div class="conf-stars" role="radiogroup" aria-label="自信度">${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="${draft.confidence === n}" aria-label="自信度${n}" data-conf="${n}" class="${(draft.confidence || 0) >= n ? 'on' : ''}" ${locked ? 'disabled' : ''}>★</button>`).join('')}</div><small id="conf-note">${CONF_NOTE[draft.confidence] || 'タップで設定'}</small></div>` : ''}
       <label class="field"><span>見解・コメント</span><textarea id="comment" maxlength="1000" ${locked ? 'disabled' : ''} placeholder="狙い、展開予想など">${esc(draft.comment)}</textarea></label>
       ${locked ? '<p class="muted small">発走時刻を過ぎたので変更できません。</p>' : '<p class="muted small t-total" id="grand"></p>'}
     </div>
@@ -1188,9 +1197,9 @@ function paneCard(data, draft, locked) {
     let what = '';
     if (state.dirty) {
       try {
-        const [m0, t0, c0] = JSON.parse(state.savedSnap || '[]');
-        const [m1, t1, c1] = JSON.parse(draftSnap(draft));
-        what = [JSON.stringify(m0) !== JSON.stringify(m1) && '印', JSON.stringify(t0) !== JSON.stringify(t1) && '買い目', c0 !== c1 && 'コメント'].filter(Boolean).join('・');
+        const [m0, t0, c0, f0] = JSON.parse(state.savedSnap || '[]');
+        const [m1, t1, c1, f1] = JSON.parse(draftSnap(draft));
+        what = [JSON.stringify(m0) !== JSON.stringify(m1) && '印', JSON.stringify(t0) !== JSON.stringify(t1) && '買い目', c0 !== c1 && 'コメント', (f0 ?? null) !== (f1 ?? null) && '自信度'].filter(Boolean).join('・');
       } catch { /* 表示だけなので無視 */ }
     }
     st.textContent = state.dirty ? `● ${what || '変更'}がまだ保存されていません` : state.savedOnce ? '✓ 保存済み' : 'まだ保存していません';
@@ -1301,6 +1310,16 @@ function paneCard(data, draft, locked) {
   renderTickets();
   renderBuilder();
   document.getElementById('comment')?.addEventListener('input', () => markDirty());
+  pane.querySelectorAll('[data-conf]').forEach((b) => {
+    b.onclick = () => {
+      const n = Number(b.dataset.conf);
+      draft.confidence = draft.confidence === n ? null : n; // 同じ星をもう一度で解除
+      pane.querySelectorAll('[data-conf]').forEach((x) => { const k = Number(x.dataset.conf); x.classList.toggle('on', (draft.confidence || 0) >= k); x.setAttribute('aria-checked', String(draft.confidence === k)); });
+      const note = document.getElementById('conf-note');
+      if (note) note.textContent = CONF_NOTE[draft.confidence] || 'タップで設定';
+      markDirty();
+    };
+  });
   // 印・買い目・コメントをまとめて保存する（買い目を触ったときは自動で、印・コメントは下の帯のボタンで）
   async function saveNow(done, btn = null) {
     draft.comment = document.getElementById('comment')?.value ?? draft.comment;
@@ -1652,7 +1671,7 @@ function paneAll(data) {
     return `<article class="card member ${mine ? 'mine' : ''} ${hit ? 'hit' : ''}">
       <header class="m-head">
         <a class="m-avatar" href="#/u/${p.user?.id}" style="background:${avatarColor(p.user)}" aria-label="${esc(p.user?.name)}さんのページ">${esc((p.user?.name || '?').slice(0, 1))}</a>
-        <span class="m-who"><b class="one"><a class="who-link" href="#/u/${p.user?.id}">${esc(p.user?.name)}</a>${p.user?.bot ? '<span class="badge ai">AI</span>' : ''}${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新</small></span>
+        <span class="m-who"><b class="one"><a class="who-link" href="#/u/${p.user?.id}">${esc(p.user?.name)}</a>${p.user?.bot ? '<span class="badge ai">AI</span>' : ''}${mine ? '<span class="you">あなた</span>' : ''}</b><small>${fmtDateTime(p.updatedAt)} 更新${p.confidence ? `<span class="conf" title="自信度 ${p.confidence}/5">自信 ${confStars(p.confidence)}</span>` : ''}</small></span>
         ${hit ? `<span class="stamp ${payTier(maxPay)}">的中</span>` : ''}
         <span class="m-money">${p.settled && p.tickets.length
           ? `<b class="${profit > 0 ? 'plus' : profit < 0 ? 'minus' : ''}">${profit > 0 ? '+' : ''}${yen(profit)}</b><small>払戻 ${yen(p.ret)} / ${yen(p.invest)}</small>`
@@ -1815,6 +1834,246 @@ function shareCard(p, race) {
 }
 
 const PAY_LABEL = { tansho: '単勝', fukusho: '複勝', wakuren: '枠連', umaren: '馬連', wide: 'ワイド', umatan: '馬単', sanrenpuku: '3連複', sanrentan: '3連単' };
+
+// ---------- データ（展開予想・コース経験・持ち時計・ローテ・相手関係・過去10年の傾向） ----------
+// 近5走（netkeiba の馬柱）と、G1 は JRA の過去の成績から、画面側で計算する
+const pSurf = (c) => (c || '').charAt(0); // 芝 / ダ / 障
+const pDist = (c) => Number((/(\d{3,4})/.exec(c || '') || [])[1]) || null;
+const raceSurf = (race) => (race.surface === 'ダート' ? 'ダ' : race.surface === '障害' ? '障' : race.surface ? '芝' : pSurf(race.course));
+const raceDist = (race) => race.distance || pDist(race.course);
+const STYLE_NAMES = ['逃げ', '先行', '差し', '追込'];
+// 脚質: 近走の最初のコーナーの位置（何番手か ÷ 頭数）から
+function horseStyle(past = []) {
+  const runs = past.filter((r) => r.passage && r.headcount > 1).map((r) => {
+    const first = Number(r.passage.split('-')[0]);
+    const ratio = (first - 1) / (r.headcount - 1);
+    return { first, ratio, k: first === 1 ? 0 : ratio <= 0.34 ? 1 : ratio <= 0.67 ? 2 : 3 };
+  }).filter((x) => Number.isFinite(x.ratio));
+  if (!runs.length) return null;
+  const cnt = [0, 0, 0, 0];
+  runs.forEach((r, i) => { cnt[r.k] += i === 0 ? 1.2 : 1; }); // 近いレースを少し重く
+  const k = cnt.indexOf(Math.max(...cnt));
+  const avg = runs.reduce((s, r) => s + r.ratio, 0) / runs.length;
+  return { k, name: STYLE_NAMES[k], avg, leads: runs.filter((r) => r.first === 1).length, n: runs.length };
+}
+const recCount = (runs) => {
+  const c = [0, 0, 0, 0];
+  for (const r of runs) { if (r.rank == null) continue; c[Math.min(r.rank, 4) - 1]++; }
+  return c;
+};
+const recText = (c) => `${c[0]}-${c[1]}-${c[2]}-${c[3]}`;
+function horseInsight(e, race) {
+  const past = (e.past || []).filter((r) => r && r.date);
+  const surf = raceSurf(race);
+  const dist = raceDist(race);
+  const same = past.filter((r) => pSurf(r.course) === surf);
+  const course = past.filter((r) => r.venue === race.venue && pSurf(r.course) === surf && pDist(r.course) === dist);
+  const venue = past.filter((r) => r.venue === race.venue);
+  const near = same.filter((r) => dist && pDist(r.course) && Math.abs(pDist(r.course) - dist) <= 200);
+  const sec = (t) => { const m = /(\d):(\d{2}\.\d)/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const timed = same.filter((r) => pDist(r.course) === dist && sec(r.time));
+  const best = timed.sort((a, b) => sec(a.time) - sec(b.time))[0] || null;
+  const l3 = same.map((r) => Number(r.last3f)).filter((x) => x > 0);
+  const last = past[0];
+  const days = last ? Math.round((Date.parse(race.date) - Date.parse(last.date)) / 86400e3) : null;
+  const weeks = days != null ? Math.max(0, Math.round(days / 7) - 1) : null;
+  const ld = last && pDist(last.course);
+  const ranks = past.slice(0, 3).map((r) => r.rank).filter((x) => x != null);
+  const trend = ranks.length >= 2 ? (ranks[0] < ranks[ranks.length - 1] ? 'up' : ranks[0] > ranks[ranks.length - 1] ? 'down' : 'flat') : null;
+  return {
+    style: horseStyle(past),
+    course: { runs: course.length, rec: recCount(course) },
+    venue: { runs: venue.length, rec: recCount(venue) },
+    near: { runs: near.length, rec: recCount(near) },
+    best, bestL3: l3.length ? Math.min(...l3) : null,
+    days, weeks, distDiff: ld && dist ? dist - ld : null,
+    body: last?.bodyWeight || '', trend, ranks, n: past.length,
+  };
+}
+// 展開予想: 逃げ・先行の頭数からペースの目安
+function paceGuess(list) {
+  const nige = list.filter((x) => x.ins.style && (x.ins.style.k === 0 || x.ins.style.leads >= 2));
+  const senko = list.filter((x) => x.ins.style?.k === 1);
+  const nm = (xs) => xs.map((x) => `${x.e.umaban ?? ''}${x.e.name}`).join('・');
+  if (!list.some((x) => x.ins.style)) return null;
+  if (nige.length >= 3 || (nige.length >= 2 && senko.length >= 4)) return { tone: 'high', title: 'ハイペース気味', text: `逃げたい馬が${nige.length}頭（${nm(nige)}）。前が競り合って、差し・追込が届きやすい流れの目安です。` };
+  if (nige.length === 0) return { tone: 'slow', title: 'スローペース気味', text: 'はっきりした逃げ馬がいません。前に行ける馬（先行）がそのまま残りやすい流れの目安です。' };
+  if (nige.length === 1) return { tone: 'mid', title: nige.length === 1 && senko.length <= 2 ? '単騎逃げでスロー気味' : 'ミドルペース', text: `逃げ馬は${nm(nige)}の1頭。${senko.length <= 2 ? 'すんなり逃げられれば、ペースは落ち着きそうです。' : '先行馬が多いので、ある程度は流れそうです。'}` };
+  return { tone: 'mid', title: 'ミドルペース', text: `逃げたい馬が2頭（${nm(nige)}）。極端な流れにはなりにくい目安です。` };
+}
+// 相手関係: 近5走で同じレースを走った出走馬どうしの先着・後着
+function headToHead(entries) {
+  const byRace = new Map();
+  for (const e of entries) {
+    for (const r of e.past || []) {
+      if (!r?.raceId || r.rank == null) continue;
+      if (!byRace.has(r.raceId)) byRace.set(r.raceId, []);
+      byRace.get(r.raceId).push({ e, rank: r.rank, race: r.race, date: r.date });
+    }
+  }
+  const pairs = new Map();
+  for (const list of byRace.values()) {
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        let [a, b] = [list[i], list[j]];
+        if (entryKey(a.e) > entryKey(b.e)) [a, b] = [b, a];
+        const key = `${entryKey(a.e)}|${entryKey(b.e)}`;
+        const p = pairs.get(key) || { a: a.e, b: b.e, aw: 0, bw: 0, races: [] };
+        if (a.rank < b.rank) p.aw++; else if (b.rank < a.rank) p.bw++;
+        p.races.push({ race: a.race, date: a.date, ar: a.rank, br: b.rank });
+        pairs.set(key, p);
+      }
+    }
+  }
+  return [...pairs.values()].sort((x, y) => y.races.length - x.races.length || Math.abs(y.aw - y.bw) - Math.abs(x.aw - x.bw));
+}
+// 過去10年の傾向（JRA の過去の成績の行: [着順, 枠, 馬番, 馬名, 性齢, 人気, 上り, 4角]）
+function trendStats(trend) {
+  const years = Object.entries(trend?.years || {}).sort((a, b) => b[0] - a[0]);
+  const rows = years.flatMap(([y, v]) => v.rows.map(([rank, waku, umaban, name, sexAge, ninki, l3, corner]) => ({ y, rank, waku, umaban, name, sexAge, ninki, l3, corner, n: v.rows.length })));
+  const agg = (keyOf, keys) => keys.map((k) => {
+    const rs = rows.filter((r) => keyOf(r) === k);
+    const c = [1, 2, 3].map((p) => rs.filter((r) => r.rank === p).length);
+    return { k, c, runs: rs.length, top3: rs.length ? (c[0] + c[1] + c[2]) / rs.length : 0 };
+  }).filter((x) => x.runs);
+  const ageOf = (r) => { const a = Number((/(\d+)/.exec(r.sexAge || '') || [])[1]); return a >= 7 ? '7歳以上' : a ? `${a}歳` : null; };
+  const popOf = (r) => (!r.ninki ? null : r.ninki <= 3 ? `${r.ninki}番人気` : r.ninki <= 6 ? '4〜6番人気' : r.ninki <= 9 ? '7〜9番人気' : '10番人気以下');
+  const posOf = (r) => (r.corner == null ? null : r.corner === 1 ? '先頭' : r.corner <= 4 ? '2〜4番手' : r.corner <= Math.ceil(r.n * 0.6) ? '中団' : '後方');
+  const sexOf = (r) => (/^牝/.test(r.sexAge) ? '牝馬' : /^せん|^セ/.test(r.sexAge) ? 'せん馬' : /^牡/.test(r.sexAge) ? '牡馬' : null);
+  return {
+    nYears: years.length,
+    cornerYears: years.filter(([, v]) => v.rows.some((r) => r[7] != null)).length,
+    waku: agg((r) => r.waku, [1, 2, 3, 4, 5, 6, 7, 8]),
+    pop: agg(popOf, ['1番人気', '2番人気', '3番人気', '4〜6番人気', '7〜9番人気', '10番人気以下']),
+    age: agg(ageOf, ['3歳', '4歳', '5歳', '6歳', '7歳以上']),
+    sex: agg(sexOf, ['牡馬', '牝馬', 'せん馬']),
+    pos: agg(posOf, ['先頭', '2〜4番手', '中団', '後方']),
+    winners: years.map(([y, v]) => ({ y, top: [1, 2, 3].map((p) => v.rows.find((r) => r[0] === p)).filter(Boolean).map((r) => ({ name: r[3], ninki: r[5], waku: r[1], sexAge: r[4] })) })),
+    ageOf, popOf, sexOf,
+  };
+}
+const rate = (x) => `${Math.round(x * 100)}%`;
+function trendTable(title, list, label = (k) => k) {
+  const max = Math.max(...list.map((x) => x.top3), 0.01);
+  return `<div class="tr-block"><h3>${title}</h3><table class="tr-table"><thead><tr><th></th><th>1着</th><th>2着</th><th>3着</th><th>出走</th><th>3着内率</th></tr></thead><tbody>
+    ${list.map((x) => `<tr><th>${label(x.k)}</th><td>${x.c[0]}</td><td>${x.c[1]}</td><td>${x.c[2]}</td><td>${x.runs}</td><td class="tr-bar"><span style="--w:${Math.round((x.top3 / max) * 100)}%"></span><b>${rate(x.top3)}</b></td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+function paneData(data) {
+  const { race } = data;
+  const pane = document.getElementById('pane');
+  const entries = (race.entries || []).filter((e) => !e.scratched);
+  if (!entries.length) { pane.innerHTML = '<div class="card"><p class="muted">出走馬が決まるとデータが見られます。</p></div>'; return; }
+  const list = entries.map((e) => ({ e, ins: horseInsight(e, race) }));
+  const uma = (e) => (e.umaban != null ? `<span class="uma w${e.waku ?? ''}">${e.umaban}</span>` : '<span class="uma w0 tbd">未</span>');
+  const surf = raceSurf(race);
+  const dist = raceDist(race);
+  const courseName = `${race.venue}${surf === 'ダ' ? 'ダート' : surf === '障' ? '障害' : '芝'}${dist || ''}m`;
+  const hasPast = list.some((x) => x.ins.n);
+
+  // 1. 展開予想（隊列図）
+  const pace = paceGuess(list);
+  const cols = STYLE_NAMES.map((name, k) => ({ name, xs: list.filter((x) => x.ins.style?.k === k).sort((a, b) => a.ins.style.avg - b.ins.style.avg) }));
+  const unknown = list.filter((x) => !x.ins.style);
+  const paceCard = `<div class="card">
+    <h2>🏇 展開予想</h2>
+    ${pace ? `<div class="pace pace-${pace.tone}"><b>${pace.title}</b><span>${esc(pace.text)}</span></div>` : ''}
+    <div class="formation" aria-label="隊列の目安（左が前）">
+      <div class="fm-lanes">${cols.map((c, k) => `<div class="fm-lane"><div class="fm-head st${k}">${c.name}<small>${c.xs.length}頭</small></div>
+        <div class="fm-list">${c.xs.map((x) => `<span class="fm-h">${uma(x.e)}<span>${esc(x.e.name)}</span></span>`).join('') || '<span class="fm-none">―</span>'}</div></div>`).join('')}</div>
+      <div class="fm-dir"><span>↑ 前（先頭）</span><span>↓ 後ろ</span></div>
+      ${unknown.length ? `<p class="hint">近走の通過順が無い馬: ${unknown.map((x) => esc(x.e.name)).join('・')}</p>` : ''}
+    </div>
+    <p class="hint">近5走の最初のコーナーの位置から出した脚質の目安です。当日の枠や騎手の作戦で変わります。</p>
+  </div>`;
+
+  // 2〜4. 馬ごとのデータ
+  const bestL3 = [...list].filter((x) => x.ins.bestL3).sort((a, b) => a.ins.bestL3 - b.ins.bestL3);
+  const l3Rank = new Map(bestL3.slice(0, 3).map((x, i) => [x, i + 1]));
+  const timed = [...list].filter((x) => x.ins.best).sort((a, b) => a.ins.best.time.localeCompare(b.ins.best.time));
+  const tRank = new Map(timed.slice(0, 3).map((x, i) => [x, i + 1]));
+  const rot = (ins) => (ins.weeks == null ? '' : ins.weeks === 0 ? '連闘' : ins.days > 180 ? `休み明け（${Math.round(ins.days / 30)}か月）` : `中${ins.weeks}週`);
+  const dd = (d) => (d == null ? '' : d > 0 ? `距離延長 +${d}m` : d < 0 ? `距離短縮 ${d}m` : '同じ距離');
+  const trendIco = { up: '<span class="tr-up" title="上り調子">↗</span>', down: '<span class="tr-down" title="下り気味">↘</span>', flat: '<span class="tr-flat">→</span>' };
+  const horseCard = `<div class="card">
+    <h2>📋 馬ごとのデータ</h2>
+    <p class="muted small">今回: ${esc(courseName)}・成績は近5走のうち（1着-2着-3着-4着以下）</p>
+    <div class="hd-list">${list.map((x) => {
+      const { ins, e } = x;
+      const chips = [
+        ins.style && `<span class="hd-chip st${ins.style.k}">${ins.style.name}</span>`,
+        l3Rank.get(x) === 1 && '<span class="hd-chip gold">末脚No.1</span>',
+        l3Rank.get(x) > 1 && `<span class="hd-chip">上がり${l3Rank.get(x)}位</span>`,
+        tRank.get(x) === 1 && '<span class="hd-chip gold">持ち時計No.1</span>',
+        ins.course.runs && `<span class="hd-chip good">同コース ${recText(ins.course.rec)}</span>`,
+      ].filter(Boolean).join('');
+      const sum = [ins.venue.runs ? `${race.venue} ${recText(ins.venue.rec)}` : `${race.venue}初`, rot(ins), ins.bestL3 && `上がり${ins.bestL3.toFixed(1)}`].filter(Boolean).join('・');
+      return `<div class="hd-row tk-tap" tabindex="0" role="button" aria-expanded="false">
+        <div class="hd-top">${uma(e)}<b class="one">${esc(e.name)}</b>${ins.trend ? trendIco[ins.trend] : ''}<span class="hd-ranks">${ins.ranks.map((r) => `<em class="rk r${Math.min(r, 4)}">${r}</em>`).join('')}</span></div>
+        <div class="hd-chips">${chips}<span class="hd-sum">${esc(sum)}</span><i class="t-more" aria-hidden="true"></i></div>
+        <dl class="hd-grid t-detail">
+          <div><dt>${esc(race.venue)}</dt><dd>${ins.venue.runs ? recText(ins.venue.rec) : '経験なし'}</dd></div>
+          <div><dt>${surf}${dist ? `${dist - 200}〜${dist + 200}` : ''}</dt><dd>${ins.near.runs ? recText(ins.near.rec) : '経験なし'}</dd></div>
+          <div><dt>持ち時計</dt><dd>${ins.best ? `${esc(ins.best.time)}<small>${esc(ins.best.venue)}</small>` : '―'}</dd></div>
+          <div><dt>最速上がり</dt><dd>${ins.bestL3 ? ins.bestL3.toFixed(1) : '―'}</dd></div>
+          <div><dt>ローテ</dt><dd>${rot(ins) || '―'}${ins.distDiff != null ? `<small>${dd(ins.distDiff)}</small>` : ''}</dd></div>
+          <div><dt>前走の馬体重</dt><dd>${esc(ins.body) || '―'}</dd></div>
+        </dl>
+      </div>`;
+    }).join('')}</div>
+    <p class="hint">持ち時計は今回と同じ${surf === 'ダ' ? 'ダート' : '芝'}${dist || ''}mでの最速タイム、最速上がりは同じ${surf === 'ダ' ? 'ダート' : '芝'}での上がり3ハロンの最速です。矢印は近3走の着順の流れです。馬をタップすると詳しいデータが開きます。</p>
+  </div>`;
+
+  // 5. 相手関係
+  const h2h = headToHead(entries);
+  const h2hCard = `<div class="card">
+    <h2>⚔️ 相手関係</h2>
+    ${h2h.length ? `<ul class="h2h">${h2h.slice(0, 15).map((p) => {
+      const lead = p.aw === p.bw ? null : p.aw > p.bw ? 'a' : 'b';
+      return `<li><div class="h2h-top"><span class="h2h-h ${lead === 'a' ? 'win' : ''}">${uma(p.a)}<span class="one">${esc(p.a.name)}</span></span>
+        <b class="h2h-score">${p.aw}<small>-</small>${p.bw}</b>
+        <span class="h2h-h ${lead === 'b' ? 'win' : ''}">${uma(p.b)}<span class="one">${esc(p.b.name)}</span></span></div>
+        <div class="h2h-races">${p.races.map((r) => `<span>${esc(r.race)}（${r.date.slice(2, 7).replace('-', '/')}）${r.ar}着・${r.br}着</span>`).join('')}</div></li>`;
+    }).join('')}</ul>` : `<p class="muted small">${hasPast ? '近5走で、今回の出走馬どうしが同じレースを走ったことはありません。' : '近5走のデータがまだありません。'}</p>`}
+    <p class="hint">近5走で同じレースを走ったときに、どちらが先着したかの数です。</p>
+  </div>`;
+
+  // 6. 過去10年の傾向（G1）
+  let trendCard = '';
+  if (race.trend) {
+    const t = trendStats(race.trend);
+    const fit = list.map((x) => {
+      const e = x.e;
+      const g = (arr, k) => arr.find((y) => y.k === k);
+      const parts = [
+        e.waku != null && g(t.waku, e.waku) && ['枠', `${e.waku}枠`, g(t.waku, e.waku).top3],
+        t.ageOf({ sexAge: e.sexAge }) && g(t.age, t.ageOf({ sexAge: e.sexAge })) && ['年齢', t.ageOf({ sexAge: e.sexAge }), g(t.age, t.ageOf({ sexAge: e.sexAge })).top3],
+        e.ninki && g(t.pop, t.popOf({ ninki: e.ninki })) && ['人気', t.popOf({ ninki: e.ninki }), g(t.pop, t.popOf({ ninki: e.ninki })).top3],
+      ].filter(Boolean);
+      const score = parts.length ? parts.reduce((s, p) => s + p[2], 0) / parts.length : 0;
+      return { x, parts, score };
+    }).filter((f) => f.parts.length).sort((a, b) => b.score - a.score);
+    trendCard = `<div class="card trend-card">
+      <h2>📈 過去${t.nYears}年の傾向</h2>
+      <p class="muted small">JRA の過去の${esc(race.name)}の結果から集計（${t.winners.at(-1)?.y}〜${t.winners[0]?.y}年）</p>
+      ${fit.length ? `<div class="tr-block"><h3>今年の出走馬と傾向（3着内率の平均）</h3><ul class="tr-fit">${fit.slice(0, 8).map((f) => `<li>${uma(f.x.e)}<b class="one">${esc(f.x.e.name)}</b><span class="tr-parts">${f.parts.map((p) => `<span>${p[1]} ${rate(p[2])}</span>`).join('')}</span><em>${rate(f.score)}</em></li>`).join('')}</ul></div>` : ''}
+      ${trendTable('枠番別', t.waku, (k) => `<span class="uma w${k}">${k}</span>`)}
+      <details class="tr-more"><summary>人気・年齢・性別・4コーナー・歴代の結果を見る</summary>
+      ${trendTable('人気別', t.pop)}
+      ${trendTable('年齢別', t.age)}
+      ${t.sex.length > 1 ? trendTable('性別', t.sex) : ''}
+      ${t.pos.length ? trendTable(`4コーナーの位置（${t.cornerYears}年分）`, t.pos) : ''}
+      <div class="tr-block"><h3>歴代の1〜3着</h3><ul class="tr-winners">${t.winners.map((w) => `<li><b>${w.y}</b><span>${w.top.map((r, i) => `<span class="tw tw${i + 1}">${i + 1}着 ${esc(r.name)}<small>${r.ninki ? `${r.ninki}人気` : ''}</small></span>`).join('')}</span></li>`).join('')}</ul></div>
+      </details>
+      <p class="hint">過去の結果を数えただけの参考データです。年によって出走メンバーや馬場が違います。</p>
+    </div>`;
+  } else if (race.grade === 'G1') {
+    trendCard = '<div class="card"><h2>📈 過去10年の傾向</h2><p class="muted small">JRA の過去の成績を取り込み中です。しばらくすると表示されます（GAS の自動取得で少しずつ集めます）。</p></div>';
+  }
+
+  pane.innerHTML = `${paceCard}${trendCard}${horseCard}${h2hCard}`;
+}
 
 function paneResult(data) {
   const r = data.race.result;
@@ -2496,7 +2755,7 @@ function syncMine(data, draft) {
   let mine = data.predictions.find((p) => p.user?.id === state.me.id);
   if (!mine) { mine = { key: `${race.id}:${state.me.id}`, user: state.me, reactions: {} }; data.predictions.push(mine); }
   Object.assign(mine, {
-    marks: { ...draft.marks }, comment: draft.comment, tickets, updatedAt: new Date().toISOString(),
+    marks: { ...draft.marks }, comment: draft.comment, confidence: draft.confidence || null, tickets, updatedAt: new Date().toISOString(),
     invest: tickets.reduce((a, t) => a + t.invest, 0), ret: tickets.reduce((a, t) => a + t.ret, 0), settled: !!payouts && tickets.length > 0,
   });
   const acts = document.querySelector('.race-head .hero-acts');

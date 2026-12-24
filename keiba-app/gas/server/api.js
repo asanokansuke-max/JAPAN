@@ -4,11 +4,12 @@ import { API_VERSION } from '../../src/bets.js';
 import { config } from './config.js';
 import { loadCore, withLock, readRaceFile, newId } from './store.js';
 import * as scheduler from './scheduler.js';
-import { normalizeTicket, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
+import { normalizeTicket, normalizeConfidence, MARKS, UNIQUE_MARKS, BET_TYPES, ticketLabel, entryKey, isDrawFixed, migrateMarks } from '../../src/bets.js';
 import { judgePrediction, ranking, recentHits, titlesFor } from '../../src/stats.js';
 import { toggleReaction, reactionView } from '../../src/social.js';
 import { summarizeRace, summarizeDates, buildHome } from '../../src/summary.js';
 import { urls } from '../../src/sources/netkeiba.js';
+import { jraG1Code } from '../../src/sources/jra.js';
 import { todayJst } from '../../src/time.js';
 import { publicProfileUser, memberProfile, memberList, validateProfileUpdate } from '../../src/profile.js';
 
@@ -117,7 +118,11 @@ function fullRace(core, id) {
   const file = readRaceFile(core, id) || {};
   const jk = core.meta?.jockeys || {};
   const entries = (file.entries || []).map((e) => (e.jockeyId && jk[e.jockeyId] ? { ...e, jockeyFull: jk[e.jockeyId] } : e));
-  return { ...lite, entries, result: file.result || lite.result };
+  // G1 は JRA の過去の成績（過去10年の傾向）を付ける
+  const code = lite.grade === 'G1' ? jraG1Code(lite.name) : null;
+  const t = code && core.meta?.trends?.[code];
+  const trend = t && Object.keys(t.years || {}).length ? { code, years: t.years } : undefined;
+  return { ...lite, entries, result: file.result || lite.result, ...(trend ? { trend } : {}) };
 }
 
 on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
@@ -133,7 +138,7 @@ on('GET', /^\/api\/races\/(\w+)$/, {}, ({ core, user, params }) => {
     const j = judgePrediction({ ...p, marks }, race);
     return {
       key: `${p.raceId}:${p.userId}`, reactions: reactionView(p.reactions, core.users, user.id),
-      user: publicUser(core.users[p.userId]), marks, comment: p.comment, updatedAt: p.updatedAt,
+      user: publicUser(core.users[p.userId]), marks, comment: p.comment, confidence: p.confidence || null, updatedAt: p.updatedAt,
       tickets: j.tickets.map((t) => ({ ...t, label: ticketLabel(t) })), invest: j.invest, ret: j.ret, settled: j.settled, honmei: j.honmei,
     };
   });
@@ -178,10 +183,11 @@ on('PUT', /^\/api\/races\/(\w+)\/prediction$/, {}, ({ core: snapshot, user, para
   try { tickets = (body.tickets || []).slice(0, 50).map(normalizeTicket); } catch (e) { fail(400, e.message); }
   if (tickets.length && race.entries?.length && !isDrawFixed(race.entries)) fail(400, '買い目は枠順が決まってから作れます');
   const comment = String(body.comment || '').slice(0, 1000);
+  const confidence = normalizeConfidence(body.confidence);
   return withLock((core) => {
     const key = `${id}:${user.id}`;
     if (!Object.keys(marks).length && !tickets.length && !comment.trim()) delete core.predictions[key];
-    else core.predictions[key] = { raceId: id, userId: user.id, marks, tickets, comment, updatedAt: new Date().toISOString(), ...(core.predictions[key]?.reactions ? { reactions: core.predictions[key].reactions } : {}) };
+    else core.predictions[key] = { raceId: id, userId: user.id, marks, tickets, comment, ...(confidence ? { confidence } : {}), updatedAt: new Date().toISOString(), ...(core.predictions[key]?.reactions ? { reactions: core.predictions[key].reactions } : {}) };
     return { ok: true };
   });
 });

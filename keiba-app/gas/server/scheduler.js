@@ -17,7 +17,7 @@ import { migrateMarks } from '../../src/bets.js';
 import { API_VERSION } from '../../src/bets.js';
 import { urls, parseJockeyName, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
 import { aiPredict, AI_USER } from '../../src/ai.js';
-import { jraUrls, jraAccessUrl, parseJraLinks, parseJraResult, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname } from '../../src/sources/jra.js';
+import { jraUrls, jraAccessUrl, parseJraLinks, parseJraResult, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, jraG1Code, jraG1Url, parseJraG1Past } from '../../src/sources/jra.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -140,6 +140,34 @@ export function fetchJra(cname) {
     try { return res.getContentText(cs); } catch (e) { /* 次の文字コードで */ }
   }
   return res.getContentText();
+}
+
+// ---------- 過去10年の傾向（JRA「過去のGⅠ成績」） ----------
+export const TREND_YEARS = 10;
+// 1回の取得で1年分。読めた年は行を短い配列で持つ: [着順, 枠, 馬番, 馬名, 性齢, 人気, 上り, 4角]
+export function fetchTrend(code, year) {
+  let rows = [];
+  let date = null;
+  let ok = false;
+  const res = UrlFetchApp.fetch(jraG1Url(code, year), { muteHttpExceptions: true, followRedirects: true });
+  if (res.getResponseCode() === 200) {
+    let html = '';
+    for (const cs of ['Windows-31J', 'Shift_JIS']) {
+      try { html = res.getContentText(cs); break; } catch (e) { /* 次の文字コードで */ }
+    }
+    if (!html) html = res.getContentText();
+    const r = parseJraG1Past(html);
+    rows = r.rows;
+    date = r.date;
+    ok = rows.length > 0;
+  }
+  withLock((core) => {
+    const t = ((core.meta.trends ||= {})[code] ||= { years: {}, tried: {} });
+    t.tried[year] = nowIso();
+    if (ok) t.years[year] = { date, rows: rows.map((x) => [x.rank, x.waku, x.umaban, x.name, x.sexAge, x.ninki, x.last3f, x.corner]) };
+    t.updatedAt = nowIso();
+  });
+  return ok;
 }
 
 // JRA 公式の「出馬表」「レース結果」で、各レースのページの cname を覚える（レース画面の「JRA」ボタン用）
@@ -419,8 +447,24 @@ export function planJobs(core, now = Date.now()) {
       if (age(r.resultTriedAt) > 5 * MIN) jobs.push({ kind: 'result', id: r.id, post });
     }
   }
+  // G1 の過去10年の傾向（3週間先まで）。過去の結果は変わらないので、1年につき1回だけ（失敗したら1日あけて）
+  const trendCodes = new Map();
+  for (const r of Object.values(core.races)) {
+    if (r.grade === 'G1' && r.date >= today && r.date <= addDays(today, 21)) {
+      const code = jraG1Code(r.name);
+      if (code && !trendCodes.has(code)) trendCodes.set(code, Number(r.date.slice(0, 4)));
+    }
+  }
+  for (const [code, y] of trendCodes) {
+    const t = core.meta.trends?.[code];
+    for (let year = y - 1; year >= y - TREND_YEARS; year--) {
+      if (t?.years?.[year]) continue;
+      if (t?.tried?.[year] && (age(t.tried[year]) < 24 * HOUR || year < y - 3)) continue;
+      jobs.push({ kind: 'trend', code, year });
+    }
+  }
   // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
-  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, jraLinks: 5, shutuba: 3, past: 4, list: 5, jockey: 6 };
+  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, jraLinks: 5, shutuba: 3, past: 4, list: 5, jockey: 6, trend: 7 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -438,6 +482,7 @@ export function runJob(job) {
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
   if (job.kind === 'result') return fetchResult(job.id);
+  if (job.kind === 'trend') return fetchTrend(job.code, job.year);
   throw new Error(`不明な取得: ${job.kind}`);
 }
 
@@ -446,6 +491,7 @@ function markFailed(job, message) {
   withLock((core) => {
     addFetchLog(core, 'error', `${job.kind} ${job.id || job.date}: ${message}`);
     if (job.kind === 'probe') delete core.meta.probe[job.id];
+    if (job.kind === 'trend') { const t = ((core.meta.trends ||= {})[job.code] ||= { years: {}, tried: {} }); t.tried[job.year] = nowIso(); }
     if (job.kind === 'jraIndex') core.meta.jraAt = new Date(Date.now() - 10 * HOUR).toISOString();
     if (job.kind === 'jraLinks') core.meta.jraLinksAt = new Date(Date.now() - 4 * HOUR).toISOString();
     if (job.kind === 'jra' && core.meta.jra) delete core.meta.jra[job.id];
@@ -476,6 +522,8 @@ export function prune(core) {
     }
   }
   for (const d of Object.keys(core.meta.listFetchedAt)) if (d < limit) delete core.meta.listFetchedAt[d];
+  // 過去10年の傾向は、60日使っていない G1 の分を消す
+  for (const [code, t] of Object.entries(core.meta.trends || {})) if (age(t.updatedAt) > 60 * 24 * HOUR) delete core.meta.trends[code];
   const today = todayJst();
   for (const [id, d] of Object.entries(core.meta.probe)) if (d < today) delete core.meta.probe[id];
   core.meta.prunedAt = nowIso();

@@ -15,7 +15,7 @@ export function fakeGoogle() {
   const cache = new Map();
   const files = new Map();
   const fetched = [];
-  const opts = { predraw: false, predrawDate: null, jra: false, nkResultDown: false };
+  const opts = { predraw: false, predrawDate: null, jra: false, nkResultDown: false, g1past: false };
   let seq = 0;
   const makeFile = (name, content) => {
     const id = `f${++seq}`;
@@ -33,6 +33,12 @@ export function fakeGoogle() {
   const bytes = (s) => Buffer.byteLength(s, 'utf8');
   const sjis = (f) => new TextDecoder('shift_jis').decode(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
   const page = (url, o) => {
+    // JRA「過去のGⅠ成績」（形の違う3年分を、朝日杯FS の過去の年として返す）
+    const g1 = /\/datafile\/seiseki\/g1\/(\w+)\/result\/\w+?(\d{4})\.html/.exec(url);
+    if (g1) {
+      if (!opts.g1past) return null;
+      return { 2025: sjis('jra_g1_arima2025.html'), 2017: sjis('jra_g1_arima2017.html'), 2016: sjis('jra_g1_arima2016.html') }[g1[2]] ?? null;
+    }
     if (url.includes('jra.go.jp')) {
       if (!opts.jra) return null;
       const cname = o?.payload?.cname || '';
@@ -477,4 +483,38 @@ test('GAS 版: リアクションと AI予想', async () => {
   assert.ok(after.predictions[`${id}:ai`], 'AI予想が出る');
   assert.equal(after.users.ai.name, 'AI予想');
   assert.ok(call('GET', '/api/ranking', null, ta).data.titles);
+});
+
+test('GAS 版: G1 は JRA の過去の成績を1年ずつ取り込み、レースに過去10年の傾向として付ける・自信度を保存する', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  env.opts.g1past = true;
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const token = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, token);
+  for (let i = 0; i < 6; i++) ctx.tick();
+  const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
+  const t = core.meta.trends.afs;
+  assert.deepEqual(Object.keys(t.years).sort(), ['2016', '2017', '2025'], '読めた年だけ持つ（ページの形が違っても読む）');
+  assert.equal(Object.keys(t.tried).length, 10, '過去10年分を確かめる');
+  assert.ok(env.fetched.some((u) => u.endsWith('/datafile/seiseki/g1/afs/result/afs2025.html')));
+  assert.deepEqual(t.years[2025].rows[0], [1, 2, 4, 'ミュージアムマイル', '牡3', 3, '34.6', 11]);
+  assert.equal(t.years[2017].rows[0][7], null, '2017年以前は4コーナーの位置なし');
+  const id = '202609050411';
+  const race = call('GET', `/api/races/${id}`, null, token).data.race;
+  assert.equal(race.trend.code, 'afs');
+  assert.equal(race.trend.years[2016].rows.length, 16);
+  // 取り込み済みの年はもう取りに行かない
+  env.fetched.length = 0;
+  ctx.tick();
+  assert.ok(!env.fetched.some((u) => u.includes('/datafile/seiseki/g1/')));
+  // 自信度（1〜5、それ以外は無し）
+  call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token);
+  assert.equal(call('PUT', `/api/races/${id}/prediction`, { marks: {}, comment: 'x', confidence: 4 }, token).status, 200);
+  assert.equal(call('GET', `/api/races/${id}`, null, token).data.predictions[0].confidence, 4);
+  call('PUT', `/api/races/${id}/prediction`, { marks: {}, comment: 'x', confidence: 9 }, token);
+  assert.equal(call('GET', `/api/races/${id}`, null, token).data.predictions[0].confidence, null);
 });

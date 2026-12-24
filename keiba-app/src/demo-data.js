@@ -52,8 +52,11 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       const dist = pick([1200, 1400, 1600, 1800, 2000, 2200]);
       const sec = dist / 1000 * 60 + (dist / 1000) * 0.5 + rnd() * 2;
       const other = pick(field.filter((x) => x !== e)).name;
+      const raceName = pick(PAST_RACES);
       runs.push({
-        date: d, venue: pick(PAST_VENUES), race: pick(PAST_RACES), grade: rnd() < 0.08 ? 'G3' : '',
+        // 同じ番目・同じレース名は同じレース扱い（相手関係のデモ用）
+        raceId: `demo${k}${PAST_RACES.indexOf(raceName)}`,
+        date: d, venue: pick(PAST_VENUES), race: raceName, grade: rnd() < 0.08 ? 'G3' : '',
         rank, rankText: String(rank), headcount: head, umaban: 1 + Math.floor(rnd() * head), ninki,
         jockey: rnd() < 0.7 ? e.jockey : pick(JOCKEYS), weight: e.weight, course: `${pick(['芝', '芝', 'ダ'])}${dist}`,
         time: `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`, baba: pick(['良', '良', '良', '稍重', '重']),
@@ -64,6 +67,21 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
       d = addDays(d, -(21 + Math.floor(rnd() * 50)));
     }
     return runs;
+  }
+
+  // 過去10年の傾向（架空。本番は JRA の過去の成績から）
+  function makeTrend() {
+    const years = {};
+    for (let y = Number(today.slice(0, 4)) - 1; y >= Number(today.slice(0, 4)) - 9; y--) {
+      const rows = Array.from({ length: 16 }, (_, i) => {
+        const umaban = i + 1;
+        return { umaban, waku: Math.min(8, Math.ceil(umaban / 2)), s: rnd() + (umaban <= 6 ? 0.25 : 0), ninki: 0 };
+      });
+      [...rows].sort((a, b) => b.s - a.s + (rnd() - 0.5) * 0.6).forEach((r, i) => { r.ninki = i + 1; });
+      rows.sort((a, b) => b.s - a.s).forEach((r, i) => { r.rank = i + 1; });
+      years[y] = { date: `${y}-12-2${y % 7}`, rows: rows.map((r) => [r.rank, r.waku, r.umaban, `${pick(['ユメ', 'カゼ', 'ソラ', 'ヒカリ', 'ハヤテ'])}${pick(['ノルビー', 'ノキセキ', 'ウイング', 'ブレイブ', 'スター'])}`, `${pick(['牡', '牡', '牝', 'せん'])}${3 + Math.floor(rnd() * 5)}`, r.ninki, (34 + rnd() * 2.5).toFixed(1), y >= Number(today.slice(0, 4)) - 7 ? 1 + Math.floor(rnd() * 16) : null]) };
+    }
+    return { code: 'demo', years };
   }
 
   function makeResult(entries) {
@@ -114,6 +132,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
           drawFixed: di !== 2,
           entriesUpdatedAt: nowIso, oddsUpdatedAt: nowIso, ...(di === 2 ? { oddsKind: 'yoso' } : {}),
           ...(past ? { result: makeResult(entries) } : {}),
+          ...(grade === 'G1' ? { trend: makeTrend() } : {}),
         };
       }
     }
