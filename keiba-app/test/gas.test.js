@@ -42,6 +42,8 @@ export function fakeGoogle() {
     if (url.includes('jra.go.jp')) {
       if (!opts.jra) return null;
       const cname = o?.payload?.cname || '';
+      if (opts.jraCard && cname.startsWith('pw01dli00')) return '<a onclick="doAction(\'/JRADB/accessD.html\', \'pw01dde0109202605041120261220/C1\')">11R</a>';
+      if (opts.jraCard && cname.startsWith('pw01dde0109202605041120261220')) return sjis('jra_card_arima.html');
       if (cname.startsWith('pw03trl00')) return sjis('jra_entry_index.html');
       if (cname.startsWith('pw03tde000605081120261227')) return sjis('jra_entry_race.html');
       // 結果の開催選択 → 開催日のページ → レースの結果ページ（race_id 202609050411）
@@ -517,4 +519,27 @@ test('GAS 版: G1 は JRA の過去の成績を1年ずつ取り込み、レー�
   assert.equal(call('GET', `/api/races/${id}`, null, token).data.predictions[0].confidence, 4);
   call('PUT', `/api/races/${id}/prediction`, { marks: {}, comment: 'x', confidence: 9 }, token);
   assert.equal(call('GET', `/api/races/${id}`, null, token).data.predictions[0].confidence, null);
+});
+
+test('GAS 版: netkeiba で枠順がまだでも、JRA 公式の出馬表に枠順が出たら取り込む（オッズ更新ボタンでもすぐ）', async () => {
+  const dist = await build({ quiet: true });
+  const env = fakeGoogle();
+  const ctx = vm.createContext({ ...env.g });
+  vm.runInContext(fs.readFileSync(`${dist}/Code.js`, 'utf8'), ctx);
+  ctx.setup();
+  const call = (method, path, body, token) => JSON.parse(ctx.api(JSON.stringify({ method, path, body, token })));
+  const token = call('POST', '/api/login', { name: 'たろう', pin: '1234' }).data.token;
+  call('POST', '/api/admin/fetch', { kind: 'list', date: '2026-12-20' }, token);
+  const id = '202609050411';
+  env.opts.predraw = true;
+  call('POST', '/api/admin/fetch', { kind: 'shutuba', id }, token);
+  assert.ok(call('GET', `/api/races/${id}`, null, token).data.race.entries.every((e) => e.umaban == null));
+  env.opts.jra = true;
+  env.opts.jraCard = true;
+  const r = call('POST', `/api/races/${id}/odds`, null, token).data;
+  assert.equal(r.drawn, true, r.message);
+  const race = call('GET', `/api/races/${id}`, null, token).data.race;
+  assert.equal(race.entries.length, 16);
+  assert.deepEqual([race.entries[0].waku, race.entries[0].umaban, race.entries[0].name, race.entries[0].jockey, race.entries[0].sexAge], [1, 1, 'クロワデュノール', 'C.デムーロ', '牡4']);
+  assert.equal(race.drawFixed, true);
 });

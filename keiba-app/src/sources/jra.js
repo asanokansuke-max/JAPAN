@@ -31,11 +31,11 @@ export function parseJraLinks(html) {
   const days = [];
   const cards = {}; // 出馬表（pw01dde）
   const results = {}; // レース結果（pw01sde）
-  for (const m of String(html).matchAll(/pw01[ds]rl10(\d{2})(\d{4})(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})\/[0-9A-F]{2}/g)) {
+  for (const m of String(html).matchAll(/pw01[ds]rl\d\d(\d{2})(\d{4})(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})\/[0-9A-F]{2}/g)) {
     const c = m[0];
     if (!days.some((d) => d.cname === c)) days.push({ cname: c, date: `${m[5]}-${m[6]}-${m[7]}` });
   }
-  for (const m of String(html).matchAll(/pw01([ds])de10(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})\d{8}\/[0-9A-F]{2}/g)) {
+  for (const m of String(html).matchAll(/pw01([ds])de\d\d(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})\d{8}\/[0-9A-F]{2}/g)) {
     (m[1] === 'd' ? cards : results)[`${m[3]}${m[2]}${m[4]}${m[5]}${m[6]}`] = m[0];
   }
   return { days, cards, results };
@@ -258,4 +258,39 @@ export function parseJraG1Past(html) {
     rows = out;
   });
   return { date, rows };
+}
+
+/**
+ * JRA 公式の「出馬表」（POST /JRADB/accessD.html cname=pw01dde…）を読む。
+ * 枠順が決まると、枠・馬番・騎手・斤量が載る（netkeiba より早いことがある）。
+ * レース名・コースなどは「特別レース登録馬」と同じ作りなので parseJraEntryRace を使う。
+ */
+export function parseJraCard(html, id) {
+  const base = parseJraEntryRace(html, id);
+  const $ = cheerio.load(html || '');
+  const entries = [];
+  $('table tbody tr').each((_, tr) => {
+    const $tr = $(tr);
+    const $horse = $tr.children('td.horse');
+    if (!$horse.length) return;
+    const a = $horse.find('.name a').first().length ? $horse.find('.name a').first() : $horse.find('a').first();
+    const name = clean(a.text());
+    if (!name) return;
+    const wm = /枠(\d)/.exec($tr.children('td.waku').find('img').attr('alt') || '');
+    const $num = $tr.children('td.num').clone();
+    $num.find('span, img').remove();
+    const umaban = num(clean($num.text()));
+    const $j = $tr.children('td.jockey');
+    const sexAge = half((clean($j.find('.age').first().text()).split('/')[0] || '').trim());
+    const w = Number((clean($j.find('.weight').first().text()).match(/\d+(?:\.\d)?/) || [])[0]);
+    const rowText = clean($tr.text());
+    entries.push({
+      waku: wm ? Number(wm[1]) : null, umaban: umaban || null, name,
+      horseId: (/pw01dud\d{2}(\d{10})/.exec(a.attr('href') || '') || [])[1],
+      sexAge, weight: Number.isFinite(w) && w > 0 ? w : null,
+      jockey: clean($j.find('p.jockey').first().text()), jockeyId: undefined, trainer: clean($horse.find('.trainer a').first().text()), bodyWeight: '',
+      odds: null, ninki: null, scratched: /出走取消|競走除外|取消/.test(rowText),
+    });
+  });
+  return { ...base, entries, headcount: entries.filter((e) => !e.scratched).length || undefined };
 }

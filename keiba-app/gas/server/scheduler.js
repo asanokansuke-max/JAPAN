@@ -17,7 +17,7 @@ import { migrateMarks } from '../../src/bets.js';
 import { API_VERSION } from '../../src/bets.js';
 import { urls, parseJockeyName, parseRaceList, parseShutuba, parseOdds, parsePast, parseResult, guessRaceIds, lookaheadIds, pastFor, parseRaceId } from '../../src/sources/netkeiba.js';
 import { aiPredict, AI_USER } from '../../src/ai.js';
-import { jraUrls, jraAccessUrl, parseJraLinks, parseJraResult, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, jraG1Code, jraG1Url, parseJraG1Past } from '../../src/sources/jra.js';
+import { jraUrls, jraAccessUrl, parseJraLinks, parseJraResult, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, jraG1Code, jraG1Url, parseJraG1Past, parseJraCard } from '../../src/sources/jra.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -248,6 +248,29 @@ export function fetchJraRace(id) {
   return true;
 }
 
+// JRA 公式の出馬表から枠順を取る（netkeiba より先に出ることがある。有馬記念は木曜の枠順抽選のあとすぐ載る）
+export function fetchJraCard(id) {
+  const cname = loadCore().races[id]?.jraCard;
+  if (!cname) return false;
+  const r = parseJraCard(fetchJra(cname), id);
+  const ok = r.entries.length > 0 && r.entries.every((e) => e.waku != null && e.umaban != null);
+  let skip = false;
+  withLock((core) => {
+    const cur = core.races[id];
+    if (cur) cur.jraCardAt = nowIso();
+    // そのあいだに netkeiba で枠順まで取れていたら、そちらを優先
+    skip = !!cur?.drawFixed;
+  });
+  if (!ok || skip) return false;
+  const meta = Object.fromEntries(Object.entries(r).filter(([k, v]) => v !== undefined && k !== 'entries'));
+  applyShutuba(id, { ...parseRaceId(id), ...meta, entries: r.entries, entrySource: 'jraCard' });
+  withLock((core) => {
+    const lite = core.races[id];
+    if (lite) addFetchLog(core, 'info', `${lite.venue || ''}${lite.raceNo || ''}R ${lite.name || id} の枠順を JRA 公式の出馬表から取得`);
+  });
+  return true;
+}
+
 function applyShutuba(id, r) {
   withLock((core) => {
     const file = readRaceFile(core, id) || { id };
@@ -258,6 +281,7 @@ function applyShutuba(id, r) {
         if (old && (e.odds == null || (r.oddsKind === 'yoso' && core.races[id]?.oddsKind === 'live'))) { e.odds = old.odds; e.ninki = old.ninki; }
         if (old?.past && old.name === e.name) e.past = old.past;
         if (old?.horseId && !e.horseId) e.horseId = old.horseId;
+        if (old?.jockeyId && !e.jockeyId && old.jockey && e.jockey && old.jockey.replace(/\s/g, '').slice(0, 2) === e.jockey.replace(/\s/g, '').slice(0, 2)) e.jockeyId = old.jockeyId;
       }
       file.entries = r.entries;
       writeRaceFile(core, id, file);
@@ -410,7 +434,9 @@ export function planJobs(core, now = Date.now()) {
   if (age(core.meta.lookaheadAt) > 12 * HOUR) jobs.push({ kind: 'lookahead' });
   // JRA 公式の特別レース登録馬（2週間先くらいまで）
   if (age(core.meta.jraAt) > 12 * HOUR) jobs.push({ kind: 'jraIndex' });
-  if (age(core.meta.jraLinksAt) > 6 * HOUR) jobs.push({ kind: 'jraLinks' });
+  // 1週間以内に枠順未確定のレースがあるときは、JRA の出馬表のリンクを1時間ごとに集め直す（枠順が出たらすぐ拾う）
+  const undrawnSoon = Object.values(core.races).some((r) => r.hasEntries && !r.drawFixed && r.date >= today && r.date <= addDays(today, 7));
+  if (age(core.meta.jraLinksAt) > (undrawnSoon ? HOUR : 6 * HOUR)) jobs.push({ kind: 'jraLinks' });
   for (const id of Object.keys(core.meta.jra || {})) jobs.push({ kind: 'jra', id });
   for (const id of (core.meta.jockeyQueue || []).slice(0, 6)) jobs.push({ kind: 'jockey', id });
   for (const [id, date] of Object.entries(core.meta.probe || {})) {
@@ -420,12 +446,14 @@ export function planJobs(core, now = Date.now()) {
   for (const r of Object.values(core.races)) {
     if (r.date && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed) {
       // 3日以上先は出走予定馬（枠順確定前）を12時間ごとに
-      const limit = r.date === today ? 2 * HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
+      // 枠順未確定で3日以内のレースは、枠順が出るまで1時間ごと
+      const limit = r.date === today ? 2 * HOUR : r.hasEntries && !r.drawFixed && r.date <= addDays(today, 3) ? HOUR : r.date <= addDays(today, 2) ? 6 * HOUR : 12 * HOUR;
       // まだ馬が載っていないレースは1時間おきに確かめる（毎回取りに行かない）
       // 失敗後は30分あけて再試行。entriesUpdatedAt は最後に成功した時刻のまま保持する。
       if (age(r.entriesUpdatedAt) > (r.hasEntries ? limit : Math.min(limit, HOUR))
         && age(r.shutubaFailedAt) > 30 * MIN) jobs.push({ kind: 'shutuba', id: r.id });
     }
+    if (r.jraCard && r.hasEntries && !r.drawFixed && r.date >= today && r.date <= addDays(today, 7) && age(r.jraCardAt) > 50 * MIN) jobs.push({ kind: 'jraCard', id: r.id });
     if (r.hasEntries && r.date >= today && r.date <= addDays(today, 21) && !r.result?.confirmed && age(r.pastUpdatedAt) > (r.pastCount ? 20 : 3) * HOUR) {
       jobs.push({ kind: 'past', id: r.id });
     }
@@ -464,7 +492,7 @@ export function planJobs(core, now = Date.now()) {
     }
   }
   // lookahead は通信なしで候補を並べるだけなので最初に。推測した出馬表の確認も、取り直しより先に
-  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, jraLinks: 5, shutuba: 3, past: 4, list: 5, jockey: 6, trend: 7 };
+  const prio = { ai: -2, lookahead: -1, result: 0, odds: 1, jraIndex: 2, jra: 2, probe: 2, jraLinks: 5, jraCard: 2, shutuba: 3, past: 4, list: 5, jockey: 6, trend: 7 };
   jobs.sort((a, b) => prio[a.kind] - prio[b.kind] || (a.post || 0) - (b.post || 0));
   return jobs;
 }
@@ -478,6 +506,7 @@ export function runJob(job) {
   if (job.kind === 'jraIndex') return fetchJraIndex();
   if (job.kind === 'jraLinks') return fetchJraLinks();
   if (job.kind === 'jra') return fetchJraRace(job.id);
+  if (job.kind === 'jraCard') return fetchJraCard(job.id);
   if (job.kind === 'jockey') return fetchJockey(job.id);
   if (job.kind === 'past') return fetchPast(job.id);
   if (job.kind === 'odds') return fetchOdds(job.id);
@@ -502,6 +531,7 @@ function markFailed(job, message) {
     if (job.kind === 'shutuba') r.shutubaFailedAt = nowIso();
     if (job.kind === 'odds') r.oddsUpdatedAt = nowIso();
     if (job.kind === 'past') r.pastUpdatedAt = nowIso();
+    if (job.kind === 'jraCard') r.jraCardAt = nowIso();
     if (job.kind === 'result') { r.resultTriedAt = nowIso(); r.resultTries = (r.resultTries || 0) + 1; }
   });
 }

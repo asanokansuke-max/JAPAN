@@ -198,6 +198,21 @@ on('POST', /^\/api\/races\/(\w+)\/odds$/, {}, ({ core, params }) => {
   const r = core.races[id];
   if (!r) fail(404, 'レースが見つかりません');
   if (r.result?.confirmed) fail(400, '結果が確定したレースです');
+  let drew = false;
+  // 枠順がまだのときは、先に枠順を見に行く（netkeiba → だめなら JRA 公式の出馬表）
+  if (r.hasEntries && !r.drawFixed && (!r.jraCardAt || Date.now() - new Date(r.jraCardAt).getTime() > 60 * 1000)) {
+    try { scheduler.fetchShutuba(id); } catch (e) { /* JRA を見る */ }
+    if (!loadCore().races[id]?.drawFixed) {
+      try {
+        const c = loadCore();
+        // リンク集めは JRA へ何回か取りに行くので、10分に1回まで
+        if (!c.races[id]?.jraCard && (!c.meta.jraLinksAt || Date.now() - new Date(c.meta.jraLinksAt).getTime() > 10 * 60 * 1000)) scheduler.fetchJraLinks();
+        scheduler.fetchJraCard(id);
+      } catch (e) { /* オッズだけ取る */ }
+    }
+    drew = !!loadCore().races[id]?.drawFixed;
+  }
+  if (drew) return { ok: true, updated: true, drawn: true, message: '枠順が決まりました。出馬表を更新しました' };
   const last = r.oddsUpdatedAt ? Date.now() - new Date(r.oddsUpdatedAt).getTime() : Infinity;
   if (last < 60 * 1000) return { ok: true, skipped: true, message: 'さっき更新したばかりです。少し待ってからどうぞ' };
   let got = false;

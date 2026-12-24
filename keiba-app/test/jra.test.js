@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseJraG1Past, jraG1Code, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, parseJraResult } from '../src/sources/jra.js';
+import { parseJraCard, parseJraLinks, parseJraG1Past, jraG1Code, parseJraEntryIndex, parseJraEntryRace, findEntryIndexCname, parseJraResult } from '../src/sources/jra.js';
 
 const sjis = (f) => new TextDecoder('shift_jis').decode(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 
@@ -84,4 +84,17 @@ test('JRA 過去のGⅠ成績: 年によって形が違うページから着順�
   assert.equal(c.date, '2016-12-25');
   assert.deepEqual([c.rows[0].rank, c.rows[0].waku, c.rows[0].umaban, c.rows[0].name, c.rows[0].ninki], [1, 6, 11, 'サトノダイヤモンド', 1]);
   assert.deepEqual(['有馬記念', 'ジャパンC', '天皇賞(秋)', '朝日杯FS', '阪神JF', 'ターコイズS'].map(jraG1Code), ['arima', 'jc', 'akiten', 'afs', 'hjf', null]);
+});
+
+test('JRA 出馬表: 枠・馬番・騎手・性齢・斤量を読む／出馬表のリンク（pw01dde01…）を拾う', () => {
+  const r = parseJraCard(sjis('jra_card_arima.html'), '202606050811');
+  assert.equal(r.name, '有馬記念');
+  assert.equal(r.date, '2026-12-27');
+  assert.equal(r.entries.length, 16);
+  assert.ok(r.entries.every((e) => e.waku >= 1 && e.umaban >= 1));
+  assert.deepEqual(r.entries.map((e) => e.umaban), Array.from({ length: 16 }, (_, i) => i + 1));
+  assert.deepEqual(r.entries[1], { waku: 1, umaban: 2, name: 'ダノンデサイル', horseId: '2021105143', sexAge: '牡5', weight: 58, jockey: '戸崎 圭太', jockeyId: undefined, trainer: '安田 翔伍', bodyWeight: '', odds: null, ninki: null, scratched: false });
+  const l = parseJraLinks('<a onclick="doAction(\'/JRADB/accessD.html\', \'pw01drl00062026050820261227/1A\')"></a><a onclick="doAction(\'/JRADB/accessD.html\', \'pw01dde0106202605081120261227/D3\')"></a>');
+  assert.equal(l.cards['202606050811'], 'pw01dde0106202605081120261227/D3');
+  assert.equal(l.days[0].date, '2026-12-27');
 });
