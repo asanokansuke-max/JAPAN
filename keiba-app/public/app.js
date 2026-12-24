@@ -667,6 +667,7 @@ async function renderHome(date) {
       </details>`;
     }).join('')}`;
   celebrateHits(home.hits);
+  $app.querySelector('#day-cal')?.addEventListener('click', () => openCalendar(dates, date, today));
   $app.querySelector('#app-hint-x')?.addEventListener('click', (ev) => {
     localStorage.setItem(APP_HINT_KEY, '1');
     ev.target.closest('.app-hint')?.remove();
@@ -682,20 +683,24 @@ async function renderHome(date) {
   prefetch(graded.slice(0, 3).map((r) => `/api/races/${r.id}`));
 }
 
-// 開催日のタイル（画面幅に収まる数だけ並べ、前後は矢印で移動）
+// 開催日のタイル（今日から先の開催日を並べる。昔の日はカレンダーから）
 function renderDateBar(dates, date, today) {
   if (!dates.length) return '<div class="card muted small">まだレース情報がありません</div>';
-  const per = Math.max(3, Math.min(5, Math.floor((Math.min(innerWidth, 980) - 120) / 64)));
+  const per = Math.max(3, Math.min(5, Math.floor((Math.min(innerWidth, 980) - 150) / 64)));
   const idx = Math.max(0, dates.findIndex((d) => d.date === date));
-  const start = Math.min(Math.max(0, idx - Math.floor(per / 2)), Math.max(0, dates.length - per));
+  // 今日以降の最初の開催日から並べる（過去の日を見ているときはその日から）
+  const firstUp = dates.findIndex((d) => d.date >= today);
+  const base = firstUp < 0 ? Math.max(0, dates.length - per) : firstUp;
+  const start = idx < base ? idx : Math.min(Math.max(base, idx - per + 1), Math.max(base, dates.length - per));
   const shown = dates.slice(start, start + per);
   const prev = dates[idx - 1]?.date;
   const next = dates[idx + 1]?.date;
+  const past = date < today && firstUp >= 0;
   const tile = (d) => {
     const x = new Date(`${d.date}T12:00:00+09:00`);
     const wd = x.getDay();
     const g = d.top?.grade;
-    return `<a class="day ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" href="#/d/${d.date}" ${d.date === date ? 'aria-current="date"' : ''} aria-label="${x.getMonth() + 1}月${x.getDate()}日${g ? ` ${esc(g)}あり` : ''}">
+    return `<a class="day ${d.date === date ? 'on' : ''} ${d.date === today ? 'today' : ''} ${d.date < today ? 'past' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" href="#/d/${d.date}" ${d.date === date ? 'aria-current="date"' : ''} aria-label="${x.getMonth() + 1}月${x.getDate()}日${g ? ` ${esc(g)}あり` : ''}">
       <span class="wd">${d.date === today ? '今日' : WEEK[wd]}</span>
       <b><small>${x.getMonth() + 1}/</small>${x.getDate()}</b>
       ${g ? `<i class="day-g ${esc(g)}">${esc(g)}</i>` : ''}
@@ -705,7 +710,48 @@ function renderDateBar(dates, date, today) {
     <a class="day-arrow ${prev ? '' : 'off'}" ${prev ? `href="#/d/${prev}"` : 'aria-disabled="true"'} aria-label="前の開催日">‹</a>
     <div class="days" style="--n:${shown.length}">${shown.map(tile).join('')}</div>
     <a class="day-arrow ${next ? '' : 'off'}" ${next ? `href="#/d/${next}"` : 'aria-disabled="true"'} aria-label="次の開催日">›</a>
-  </nav>`;
+    <button type="button" class="day-cal" id="day-cal" aria-label="カレンダーで日付を選ぶ"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </nav>
+  ${past ? `<a class="past-note" href="#/d/${dates[firstUp].date}"><span>過去の開催日（${fmtDate(date)}）を表示中</span><b>最新の開催へ ›</b></a>` : ''}`;
+}
+
+// 開催日のカレンダー（レースがある日を押せる。過去の日は予想・コメントがあったレースだけ残っています）
+function openCalendar(dates, date, today) {
+  const by = new Map(dates.map((d) => [d.date, d]));
+  let ym = date.slice(0, 7);
+  const minYm = (dates[0]?.date || today).slice(0, 7);
+  const maxYm = (dates.at(-1)?.date || today).slice(0, 7);
+  const d = document.createElement('div');
+  d.className = 'dlg';
+  const shiftYm = (v, n) => { const [y, m] = v.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`; };
+  const draw = () => {
+    const [y, m] = ym.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < first; i++) cells.push('<span class="cal-d empty"></span>');
+    for (let k = 1; k <= n; k++) {
+      const ds = `${ym}-${String(k).padStart(2, '0')}`;
+      const x = by.get(ds);
+      const wd = (first + k - 1) % 7;
+      const cls = `cal-d ${x ? 'has' : ''} ${ds === date ? 'on' : ''} ${ds === today ? 'today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}`;
+      cells.push(x ? `<a class="${cls}" href="#/d/${ds}" aria-label="${m}月${k}日 ${x.count}レース${x.top ? ` ${esc(x.top.grade)} ${esc(x.top.name)}` : ''}"><b>${k}</b>${x.top ? `<i class="day-g ${esc(x.top.grade)}">${esc(x.top.grade)}</i>` : '<i class="cal-dot"></i>'}</a>` : `<span class="${cls}"><b>${k}</b></span>`);
+    }
+    const gs = dates.filter((x) => x.date.startsWith(ym) && x.top && gradeRank(x.top.grade) <= 1);
+    d.innerHTML = `<div class="dlg-back"></div><div class="dlg-box cal-box" role="dialog" aria-modal="true" aria-label="開催日のカレンダー">
+      <div class="cal-head"><button type="button" class="cal-nav" data-m="-1" ${ym <= minYm ? 'disabled' : ''} aria-label="前の月">‹</button><b>${y}年${m}月</b><button type="button" class="cal-nav" data-m="1" ${ym >= maxYm ? 'disabled' : ''} aria-label="次の月">›</button></div>
+      <div class="cal-grid">${WEEK.map((w, i) => `<span class="cal-w ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</span>`).join('')}${cells.join('')}</div>
+      ${gs.length ? `<ul class="cal-g">${gs.map((x) => `<li><a href="#/d/${x.date}"><span>${Number(x.date.slice(8))}日</span>${grade(x.top.grade)}<b class="one">${esc(x.top.name)}</b></a></li>`).join('')}</ul>` : ''}
+      <p class="hint">色の付いた日にレースがあります。終わった開催は、だれかが予想・コメントしたレースだけ残っています。</p>
+      <div class="dlg-btns">${date !== today ? `<a class="btn" href="#/">今日へ</a>` : ''}<button type="button" class="btn primary" data-v="1">閉じる</button></div></div>`;
+  };
+  draw();
+  document.body.appendChild(d);
+  d.addEventListener('click', (ev) => {
+    const nav = ev.target.closest('[data-m]');
+    if (nav) { ym = shiftYm(ym, Number(nav.dataset.m)); draw(); return; }
+    if (ev.target.closest('a') || ev.target.closest('[data-v]') || ev.target.classList.contains('dlg-back')) d.remove();
+  });
 }
 
 // 1行に収める見出しの文字幅（全角=1・半角=0.55）。CSS で文字の大きさを決めるのに使う
@@ -1967,6 +2013,7 @@ function paneData(data) {
   if (!entries.length) { pane.innerHTML = '<div class="card"><p class="muted">出走馬が決まるとデータが見られます。</p></div>'; return; }
   const list = entries.map((e) => ({ e, ins: horseInsight(e, race) }));
   const uma = (e) => (e.umaban != null ? `<span class="uma w${e.waku ?? ''}">${e.umaban}</span>` : '<span class="uma w0 tbd">未</span>');
+  const hk = (e) => `data-horse="${esc(entryKey(e))}"`;
   const surf = raceSurf(race);
   const dist = raceDist(race);
   const courseName = `${race.venue}${surf === 'ダ' ? 'ダート' : surf === '障' ? '障害' : '芝'}${dist || ''}m`;
@@ -1981,7 +2028,7 @@ function paneData(data) {
     ${pace ? `<div class="pace pace-${pace.tone}"><b>${pace.title}</b><span>${esc(pace.text)}</span></div>` : ''}
     <div class="formation" aria-label="隊列の目安（左が前）">
       <div class="fm-lanes">${cols.map((c, k) => `<div class="fm-lane"><div class="fm-head st${k}">${c.name}<small>${c.xs.length}頭</small></div>
-        <div class="fm-list">${c.xs.map((x) => `<span class="fm-h">${uma(x.e)}<span>${esc(x.e.name)}</span></span>`).join('') || '<span class="fm-none">―</span>'}</div></div>`).join('')}</div>
+        <div class="fm-list">${c.xs.map((x) => `<span class="fm-h" ${hk(x.e)} role="button" tabindex="0">${uma(x.e)}<span>${esc(x.e.name)}</span></span>`).join('') || '<span class="fm-none">―</span>'}</div></div>`).join('')}</div>
       <div class="fm-dir"><span>↑ 前（先頭）</span><span>↓ 後ろ</span></div>
       ${unknown.length ? `<p class="hint">近走の通過順が無い馬: ${unknown.map((x) => esc(x.e.name)).join('・')}</p>` : ''}
     </div>
@@ -2009,20 +2056,21 @@ function paneData(data) {
         ins.course.runs && `<span class="hd-chip good">同コース ${recText(ins.course.rec)}</span>`,
       ].filter(Boolean).join('');
       const sum = [ins.venue.runs ? `${race.venue} ${recText(ins.venue.rec)}` : `${race.venue}初`, rot(ins), ins.bestL3 && `上がり${ins.bestL3.toFixed(1)}`].filter(Boolean).join('・');
-      return `<div class="hd-row tk-tap" tabindex="0" role="button" aria-expanded="false">
-        <div class="hd-top">${uma(e)}<b class="one">${esc(e.name)}</b>${ins.trend ? trendIco[ins.trend] : ''}<span class="hd-ranks">${ins.ranks.map((r) => `<em class="rk r${Math.min(r, 4)}">${r}</em>`).join('')}</span></div>
-        <div class="hd-chips">${chips}<span class="hd-sum">${esc(sum)}</span><i class="t-more" aria-hidden="true"></i></div>
-        <dl class="hd-grid t-detail">
+      x.chips = chips;
+      x.grid = `<dl class="hd-grid">
           <div><dt>${esc(race.venue)}</dt><dd>${ins.venue.runs ? recText(ins.venue.rec) : '経験なし'}</dd></div>
-          <div><dt>${surf}${dist ? `${dist - 200}〜${dist + 200}` : ''}</dt><dd>${ins.near.runs ? recText(ins.near.rec) : '経験なし'}</dd></div>
+          <div><dt>${surf}${dist ? `${dist}±200m` : ''}</dt><dd>${ins.near.runs ? recText(ins.near.rec) : '経験なし'}</dd></div>
           <div><dt>持ち時計</dt><dd>${ins.best ? `${esc(ins.best.time)}<small>${esc(ins.best.venue)}</small>` : '―'}</dd></div>
           <div><dt>最速上がり</dt><dd>${ins.bestL3 ? ins.bestL3.toFixed(1) : '―'}</dd></div>
           <div><dt>ローテ</dt><dd>${rot(ins) || '―'}${ins.distDiff != null ? `<small>${dd(ins.distDiff)}</small>` : ''}</dd></div>
           <div><dt>前走の馬体重</dt><dd>${esc(ins.body) || '―'}</dd></div>
-        </dl>
+        </dl>`;
+      return `<div class="hd-row" ${hk(e)} tabindex="0" role="button" aria-label="${esc(e.name)}の詳細を見る">
+        <div class="hd-top">${uma(e)}<b class="one">${esc(e.name)}</b>${ins.trend ? trendIco[ins.trend] : ''}<span class="hd-ranks">${ins.ranks.map((r) => `<em class="rk r${Math.min(r, 4)}">${r}</em>`).join('')}</span><i class="hd-go" aria-hidden="true">›</i></div>
+        <div class="hd-chips">${chips}<span class="hd-sum">${esc(sum)}</span></div>
       </div>`;
     }).join('')}</div>
-    <p class="hint">持ち時計は今回と同じ${surf === 'ダ' ? 'ダート' : '芝'}${dist || ''}mでの最速タイム、最速上がりは同じ${surf === 'ダ' ? 'ダート' : '芝'}での上がり3ハロンの最速です。矢印は近3走の着順の流れです。馬をタップすると詳しいデータが開きます。</p>
+    <p class="hint">持ち時計は今回と同じ${surf === 'ダ' ? 'ダート' : '芝'}${dist || ''}mでの最速タイム、最速上がりは同じ${surf === 'ダ' ? 'ダート' : '芝'}での上がり3ハロンの最速です。矢印は近3走の着順の流れです。馬をタップすると、詳しいデータと近5走が見られます。</p>
   </div>`;
 
   // 5. 相手関係
@@ -2031,9 +2079,9 @@ function paneData(data) {
     <h2>⚔️ 相手関係</h2>
     ${h2h.length ? `<ul class="h2h">${h2h.slice(0, 15).map((p) => {
       const lead = p.aw === p.bw ? null : p.aw > p.bw ? 'a' : 'b';
-      return `<li><div class="h2h-top"><span class="h2h-h ${lead === 'a' ? 'win' : ''}">${uma(p.a)}<span class="one">${esc(p.a.name)}</span></span>
+      return `<li><div class="h2h-top"><span class="h2h-h ${lead === 'a' ? 'win' : ''}" ${hk(p.a)} role="button" tabindex="0">${uma(p.a)}<span class="one">${esc(p.a.name)}</span></span>
         <b class="h2h-score">${p.aw}<small>-</small>${p.bw}</b>
-        <span class="h2h-h ${lead === 'b' ? 'win' : ''}">${uma(p.b)}<span class="one">${esc(p.b.name)}</span></span></div>
+        <span class="h2h-h ${lead === 'b' ? 'win' : ''}" ${hk(p.b)} role="button" tabindex="0">${uma(p.b)}<span class="one">${esc(p.b.name)}</span></span></div>
         <div class="h2h-races">${p.races.map((r) => `<span>${esc(r.race)}（${r.date.slice(2, 7).replace('-', '/')}）${r.ar}着・${r.br}着</span>`).join('')}</div></li>`;
     }).join('')}</ul>` : `<p class="muted small">${hasPast ? '近5走で、今回の出走馬どうしが同じレースを走ったことはありません。' : '近5走のデータがまだありません。'}</p>`}
     <p class="hint">近5走で同じレースを走ったときに、どちらが先着したかの数です。</p>
@@ -2057,7 +2105,7 @@ function paneData(data) {
     trendCard = `<div class="card trend-card">
       <h2>📈 過去${t.nYears}年の傾向</h2>
       <p class="muted small">JRA の過去の${esc(race.name)}の結果から集計（${t.winners.at(-1)?.y}〜${t.winners[0]?.y}年）</p>
-      ${fit.length ? `<div class="tr-block"><h3>今年の出走馬と傾向（3着内率の平均）</h3><ul class="tr-fit">${fit.slice(0, 8).map((f) => `<li>${uma(f.x.e)}<b class="one">${esc(f.x.e.name)}</b><span class="tr-parts">${f.parts.map((p) => `<span>${p[1]} ${rate(p[2])}</span>`).join('')}</span><em>${rate(f.score)}</em></li>`).join('')}</ul></div>` : ''}
+      ${fit.length ? `<div class="tr-block"><h3>今年の出走馬と傾向（3着内率の平均）</h3><ul class="tr-fit">${fit.slice(0, 8).map((f) => `<li ${hk(f.x.e)} role="button" tabindex="0">${uma(f.x.e)}<b class="one">${esc(f.x.e.name)}</b><span class="tr-parts">${f.parts.map((p) => `<span>${p[1]} ${rate(p[2])}</span>`).join('')}</span><em>${rate(f.score)}</em></li>`).join('')}</ul></div>` : ''}
       ${trendTable('枠番別', t.waku, (k) => `<span class="uma w${k}">${k}</span>`)}
       <details class="tr-more"><summary>人気・年齢・性別・4コーナー・歴代の結果を見る</summary>
       ${trendTable('人気別', t.pop)}
@@ -2072,7 +2120,41 @@ function paneData(data) {
     trendCard = '<div class="card"><h2>📈 過去10年の傾向</h2><p class="muted small">JRA の過去の成績を取り込み中です。しばらくすると表示されます（GAS の自動取得で少しずつ集めます）。</p></div>';
   }
 
-  pane.innerHTML = `${paceCard}${trendCard}${horseCard}${h2hCard}`;
+  // 見たいものだけ出す（縦に長くならないように小さなタブで切り替え）
+  const subs = [
+    { k: 'horse', label: '各馬', ico: '📋', html: horseCard },
+    { k: 'pace', label: '展開', ico: '🏇', html: paceCard },
+    trendCard && { k: 'trend', label: '傾向', ico: '📈', html: trendCard },
+    { k: 'h2h', label: '相手関係', ico: '⚔️', html: h2hCard, n: h2h.length },
+  ].filter(Boolean);
+  let cur = subs.find((x) => x.k === state.dataTab) || subs[0];
+  const draw = () => {
+    pane.innerHTML = `<div class="data-sub" role="tablist" aria-label="データの種類">${subs.map((x) => `<button type="button" role="tab" aria-selected="${x === cur}" class="${x === cur ? 'on' : ''}" data-sub="${x.k}"><span aria-hidden="true">${x.ico}</span>${x.label}${x.n ? `<small>${x.n}</small>` : ''}</button>`).join('')}</div>
+      <div class="data-body">${cur.html}</div>`;
+  };
+  draw();
+  // 馬の詳細（データ＋近5走・リンク）
+  const byKey = new Map(list.map((x) => [entryKey(x.e), x]));
+  const openHorse = (k) => {
+    const x = byKey.get(k);
+    if (!x) return;
+    const e = x.e;
+    showSheet(`${e.umaban != null ? `${e.umaban} ` : ''}${e.name}`, `<div class="hs-head">${uma(e)}<span>${esc([e.sexAge, e.weight != null && `${e.weight}kg`, e.jockeyFull || e.jockey, e.trainer].filter(Boolean).join('・'))}</span></div>
+      ${x.chips ? `<div class="hd-chips hs-chips">${x.chips}</div>` : ''}
+      ${x.grid || ''}
+      <h3 class="hs-h">近5走</h3>
+      ${pastPanel(e.past, e, whoMarked(data.predictions, entryKey(e)))}`);
+  };
+  pane.onclick = (ev) => {
+    if (!pane.querySelector('.data-sub')) return;
+    const b = ev.target.closest('[data-sub]');
+    if (b) { cur = subs.find((x) => x.k === b.dataset.sub) || cur; state.dataTab = cur.k; draw(); return; }
+    const h = ev.target.closest('[data-horse]');
+    if (h && !ev.target.closest('a')) openHorse(h.dataset.horse);
+  };
+  pane.onkeydown = (ev) => {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[data-horse]') && pane.querySelector('.data-sub')) { ev.preventDefault(); openHorse(ev.target.dataset.horse); }
+  };
 }
 
 function paneResult(data) {
