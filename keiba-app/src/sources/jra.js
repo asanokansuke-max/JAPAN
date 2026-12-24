@@ -257,7 +257,26 @@ export function parseJraG1Past(html) {
     });
     rows = out;
   });
+  // 古い年のページは枠の欄が無いので、馬番と頭数から決める（JRA の枠の決め方: 外の枠から2頭・3頭になる）
+  if (rows.length && rows.some((r) => r.waku == null)) {
+    const n = Math.max(...rows.map((r) => r.umaban));
+    for (const r of rows) if (r.waku == null) r.waku = wakuOf(r.umaban, n);
+  }
   return { date, rows };
+}
+
+/** 馬番 → 枠番（頭数 n のとき）。8頭以下は馬番と同じ */
+export function wakuOf(umaban, n) {
+  if (!umaban || !n) return null;
+  if (n <= 8) return umaban;
+  const base = Math.floor(n / 8);
+  const extra = n % 8;
+  let at = 0;
+  for (let w = 1; w <= 8; w++) {
+    at += base + (w > 8 - extra ? 1 : 0);
+    if (umaban <= at) return w;
+  }
+  return 8;
 }
 
 /**

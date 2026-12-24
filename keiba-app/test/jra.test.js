@@ -98,3 +98,11 @@ test('JRA 出馬表: 枠・馬番・騎手・性齢・斤量を読む／出馬�
   assert.equal(l.cards['202606050811'], 'pw01dde0106202605081120261227/D3');
   assert.equal(l.days[0].date, '2026-12-27');
 });
+
+test('JRA 過去のGⅠ成績: 枠の欄が無い古い年は、馬番と頭数から枠を決める', async () => {
+  const { wakuOf } = await import('../src/sources/jra.js');
+  assert.deepEqual(Array.from({ length: 16 }, (_, i) => wakuOf(i + 1, 16)), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8]);
+  assert.deepEqual(Array.from({ length: 14 }, (_, i) => wakuOf(i + 1, 14)), [1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8]);
+  assert.deepEqual(Array.from({ length: 18 }, (_, i) => wakuOf(i + 1, 18)), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8]);
+  assert.equal(wakuOf(5, 8), 5);
+});

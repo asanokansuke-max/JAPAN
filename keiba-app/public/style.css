@@ -1689,3 +1689,13 @@ p b, .hint b, li > span b { white-space: nowrap; }
 .cal-g a span { flex: none; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cal-box .hint { margin: 10px 0 12px; }
 .dlg-box .hd-grid dd small { white-space: normal; }
+/* 傾向: 枠ごとの成績（縦の棒） */
+.wk-strip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; align-items: end; padding: 10px 6px 8px; border-radius: 14px; background: var(--soft); }
+.wk { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.wk-bar { display: flex; align-items: flex-end; width: 100%; max-width: 30px; height: 84px; }
+.wk-bar i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; box-shadow: inset 0 0 0 1px var(--line); }
+.wk b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.wk small { font-size: 10px; font-weight: 800; color: var(--muted); }
+.wk-now { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 2px; }
+.wk-now em { font-style: normal; font-size: 11px; font-weight: 900; padding: 0 5px; border-radius: 6px; background: var(--card); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.wk-note { margin: 6px 2px 0; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.6; }

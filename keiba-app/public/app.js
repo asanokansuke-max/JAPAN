@@ -1990,6 +1990,9 @@ function trendStats(trend) {
     nYears: years.length,
     cornerYears: years.filter(([, v]) => v.rows.some((r) => r[7] != null)).length,
     waku: agg((r) => r.waku, [1, 2, 3, 4, 5, 6, 7, 8]),
+    inOut: agg((r) => (r.waku == null ? null : r.waku <= 4 ? '内枠（1〜4枠）' : '外枠（5〜8枠）'), ['内枠（1〜4枠）', '外枠（5〜8枠）']),
+    uma: agg((r) => r.umaban, Array.from({ length: 18 }, (_, i) => i + 1)),
+    wakuYears: years.filter(([, v]) => v.rows.some((r) => r[1] != null)).length,
     pop: agg(popOf, ['1番人気', '2番人気', '3番人気', '4〜6番人気', '7〜9番人気', '10番人気以下']),
     age: agg(ageOf, ['3歳', '4歳', '5歳', '6歳', '7歳以上']),
     sex: agg(sexOf, ['牡馬', '牝馬', 'せん馬']),
@@ -2105,9 +2108,19 @@ function paneData(data) {
     trendCard = `<div class="card trend-card">
       <h2>📈 過去${t.nYears}年の傾向</h2>
       <p class="muted small">JRA の過去の${esc(race.name)}の結果から集計（${t.winners.at(-1)?.y}〜${t.winners[0]?.y}年）</p>
+      ${t.waku.length ? (() => {
+        const mx = Math.max(...t.waku.map((w) => w.top3), 0.01);
+        const mine = new Map();
+        for (const x of list) if (x.e.waku != null) mine.set(x.e.waku, [...(mine.get(x.e.waku) || []), x.e]);
+        return `<div class="tr-block"><h3>枠ごとの成績（${t.wakuYears}年分）</h3>
+        <div class="wk-strip">${t.waku.map((w) => `<div class="wk"><span class="wk-bar"><i class="w${w.k}" style="height:${Math.max(6, Math.round((w.top3 / mx) * 100))}%"></i></span><b>${rate(w.top3)}</b><span class="uma w${w.k}">${w.k}</span><small>${w.c[0]}勝</small>
+          ${mine.get(w.k) ? `<span class="wk-now">${mine.get(w.k).map((e) => `<em ${hk(e)} role="button" tabindex="0">${e.umaban}</em>`).join('')}</span>` : ''}</div>`).join('')}</div>
+        <p class="wk-note">棒の高さ＝3着内率。${list.some((x) => x.e.waku != null) ? '下の数字は今年その枠に入った馬番です（タップで詳細）。' : ''}${t.inOut.length === 2 ? ` 内枠 ${rate(t.inOut[0].top3)}（${t.inOut[0].c[0]}勝）・外枠 ${rate(t.inOut[1].top3)}（${t.inOut[1].c[0]}勝）` : ''}</p></div>`;
+      })() : ''}
       ${fit.length ? `<div class="tr-block"><h3>今年の出走馬と傾向（3着内率の平均）</h3><ul class="tr-fit">${fit.slice(0, 8).map((f) => `<li ${hk(f.x.e)} role="button" tabindex="0">${uma(f.x.e)}<b class="one">${esc(f.x.e.name)}</b><span class="tr-parts">${f.parts.map((p) => `<span>${p[1]} ${rate(p[2])}</span>`).join('')}</span><em>${rate(f.score)}</em></li>`).join('')}</ul></div>` : ''}
-      ${trendTable('枠番別', t.waku, (k) => `<span class="uma w${k}">${k}</span>`)}
-      <details class="tr-more"><summary>人気・年齢・性別・4コーナー・歴代の結果を見る</summary>
+      ${trendTable('枠番別の内訳', t.waku, (k) => `<span class="uma w${k}">${k}</span>`)}
+      <details class="tr-more"><summary>馬番・人気・年齢・性別・4コーナー・歴代の結果を見る</summary>
+      ${trendTable('馬番別', t.uma, (k) => `${k}番`)}
       ${trendTable('人気別', t.pop)}
       ${trendTable('年齢別', t.age)}
       ${t.sex.length > 1 ? trendTable('性別', t.sex) : ''}
@@ -2117,7 +2130,7 @@ function paneData(data) {
       <p class="hint">過去の結果を数えただけの参考データです。年によって出走メンバーや馬場が違います。</p>
     </div>`;
   } else if (race.grade === 'G1') {
-    trendCard = '<div class="card"><h2>📈 過去10年の傾向</h2><p class="muted small">JRA の過去の成績を取り込み中です。しばらくすると表示されます（GAS の自動取得で少しずつ集めます）。</p></div>';
+    trendCard = '<div class="card"><h2>📈 過去20年の傾向</h2><p class="muted small">JRA の過去の成績を取り込み中です。しばらくすると表示されます（GAS の自動取得で少しずつ集めます）。</p></div>';
   }
 
   // 見たいものだけ出す（縦に長くならないように小さなタブで切り替え）

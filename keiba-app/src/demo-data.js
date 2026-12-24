@@ -72,7 +72,7 @@ export function makeDemoData({ today, nowIso = new Date().toISOString(), newId }
   // 過去10年の傾向（架空。本番は JRA の過去の成績から）
   function makeTrend() {
     const years = {};
-    for (let y = Number(today.slice(0, 4)) - 1; y >= Number(today.slice(0, 4)) - 9; y--) {
+    for (let y = Number(today.slice(0, 4)) - 1; y >= Number(today.slice(0, 4)) - 20; y--) {
       const rows = Array.from({ length: 16 }, (_, i) => {
         const umaban = i + 1;
         return { umaban, waku: Math.min(8, Math.ceil(umaban / 2)), s: rnd() + (umaban <= 6 ? 0.25 : 0), ninki: 0 };

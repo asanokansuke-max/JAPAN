@@ -143,7 +143,7 @@ export function fetchJra(cname) {
 }
 
 // ---------- 過去10年の傾向（JRA「過去のGⅠ成績」） ----------
-export const TREND_YEARS = 10;
+export const TREND_YEARS = 20;
 // 1回の取得で1年分。読めた年は行を短い配列で持つ: [着順, 枠, 馬番, 馬名, 性齢, 人気, 上り, 4角]
 export function fetchTrend(code, year) {
   let rows = [];

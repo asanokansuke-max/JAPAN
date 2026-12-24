@@ -501,7 +501,7 @@ test('GAS 版: G1 は JRA の過去の成績を1年ずつ取り込み、レー�
   const core = JSON.parse([...env.files.values()].find((f) => f.name === 'core.json').content);
   const t = core.meta.trends.afs;
   assert.deepEqual(Object.keys(t.years).sort(), ['2016', '2017', '2025'], '読めた年だけ持つ（ページの形が違っても読む）');
-  assert.equal(Object.keys(t.tried).length, 10, '過去10年分を確かめる');
+  assert.equal(Object.keys(t.tried).length, 20, '過去20年分を確かめる');
   assert.ok(env.fetched.some((u) => u.endsWith('/datafile/seiseki/g1/afs/result/afs2025.html')));
   assert.deepEqual(t.years[2025].rows[0], [1, 2, 4, 'ミュージアムマイル', '牡3', 3, '34.6', 11]);
   assert.equal(t.years[2017].rows[0][7], null, '2017年以前は4コーナーの位置なし');
