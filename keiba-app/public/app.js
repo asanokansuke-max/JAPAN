@@ -2068,7 +2068,7 @@ function paneData(data) {
           <div><dt>ローテ</dt><dd>${rot(ins) || '―'}${ins.distDiff != null ? `<small>${dd(ins.distDiff)}</small>` : ''}</dd></div>
           <div><dt>前走の馬体重</dt><dd>${esc(ins.body) || '―'}</dd></div>
         </dl>`;
-      return `<div class="hd-row" ${hk(e)} tabindex="0" role="button" aria-label="${esc(e.name)}の詳細を見る">
+      return `<div class="hd-row ${ins.style ? `st${ins.style.k}` : ""}" ${hk(e)} tabindex="0" role="button" aria-label="${esc(e.name)}の詳細を見る">
         <div class="hd-top">${uma(e)}<b class="one">${esc(e.name)}</b>${ins.trend ? trendIco[ins.trend] : ''}<span class="hd-ranks">${ins.ranks.map((r) => `<em class="rk r${Math.min(r, 4)}">${r}</em>`).join('')}</span><i class="hd-go" aria-hidden="true">›</i></div>
         <div class="hd-chips">${chips}<span class="hd-sum">${esc(sum)}</span></div>
       </div>`;
@@ -2152,11 +2152,26 @@ function paneData(data) {
     const x = byKey.get(k);
     if (!x) return;
     const e = x.e;
-    showSheet(`${e.umaban != null ? `${e.umaban} ` : ''}${e.name}`, `<div class="hs-head">${uma(e)}<span>${esc([e.sexAge, e.weight != null && `${e.weight}kg`, e.jockeyFull || e.jockey, e.trainer].filter(Boolean).join('・'))}</span></div>
-      ${x.chips ? `<div class="hd-chips hs-chips">${x.chips}</div>` : ''}
-      ${x.grid || ''}
-      <h3 class="hs-h">近5走</h3>
-      ${pastPanel(e.past, e, whoMarked(data.predictions, entryKey(e)))}`);
+    const d = document.createElement('div');
+    d.className = 'hs-dlg';
+    d.innerHTML = `<div class="hs-back"></div><div class="hs-sheet" role="dialog" aria-modal="true" aria-label="${esc(e.name)}の詳細">
+      <div class="hs-top w${e.waku ?? 0}">
+        <span class="hs-num">${e.umaban != null ? `<small>${e.waku}枠</small><b>${e.umaban}</b>` : '<small>枠順</small><b>未定</b>'}</span>
+        <span class="hs-title"><b class="one">${esc(e.name)}</b><small class="one">${esc([e.sexAge, e.weight != null && `${e.weight}kg`, e.jockeyFull || e.jockey, e.trainer].filter(Boolean).join('・'))}</small></span>
+        <button type="button" class="hs-x" aria-label="閉じる">×</button>
+      </div>
+      <div class="hs-body">
+        ${x.chips ? `<div class="hd-chips hs-chips">${x.chips}</div>` : ''}
+        <section class="hs-sec"><h3>今回の条件でのデータ</h3>${x.grid || ''}</section>
+        <section class="hs-sec"><h3>近5走</h3>${pastPanel(e.past, e, whoMarked(data.predictions, entryKey(e)))}</section>
+      </div></div>`;
+    document.body.appendChild(d);
+    document.documentElement.classList.add('no-scroll');
+    const close = () => { d.remove(); document.documentElement.classList.remove('no-scroll'); };
+    d.querySelector('.hs-back').onclick = close;
+    d.querySelector('.hs-x').onclick = close;
+    d.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+    d.querySelector('.hs-x').focus();
   };
   pane.onclick = (ev) => {
     if (!pane.querySelector('.data-sub')) return;
